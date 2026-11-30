@@ -107,15 +107,17 @@ public class InventoryOrderIntegrationTests : IDisposable
             Name = "X-Burguer",
             CategoryId = category.Id,
             Price = 25.50m,
-            InventoryRequest = new CreateInventoryItemRequest(
-                ProductId: null,
-                Nome: "X-Burguer 150g",
-                QuantidadeAtual: 50,
-                QuantidadeMinima: 10,
-                QuantidadeTotalRecebida: 50,
-                ValorUnitario: 8.50m,
-                UnidadeMedida: "UN",
-                Notes: "Estoque inicial")
+            InventoryRequest = new CreateInventoryItemRequest
+            {
+                ProductId = null,
+                Name = "X-Burguer 150g",
+                CurrentQuantity = 50,
+                MinQuantity = 10,
+                TotalReceivedQuantity = 50,
+                UnitPrice = 8.50m,
+                UnitOfMeasure = "UN",
+                Notes = "Estoque inicial"
+            }
         });
 
         // Verify product created with inventory
@@ -123,7 +125,7 @@ public class InventoryOrderIntegrationTests : IDisposable
         var inventoryItems = await _inventoryRepository.GetAllAsync(null, null, default);
         var item = inventoryItems.FirstOrDefault(i => i.ProductId == product.Id);
         Assert.NotNull(item);
-        Assert.Equal(50, item.QuantidadeAtual);
+        Assert.Equal(50, item.CurrentQuantity);
 
         // Create order
         var order = await _orderService.CreateAsync(new CreateOrderRequest());
@@ -143,14 +145,14 @@ public class InventoryOrderIntegrationTests : IDisposable
         // Assert - Verify stock was deducted
         var updatedItem = await _inventoryRepository.GetByProductIdAsync(product.Id, default);
         Assert.NotNull(updatedItem);
-        Assert.Equal(48, updatedItem.QuantidadeAtual); // 50 - 2 = 48
+        Assert.Equal(48, updatedItem.CurrentQuantity); // 50 - 2 = 48
 
         // Verify inventory movement was created
         var movements = await _inventoryMovementRepository.GetByOrderAsync(order.Id, default);
         Assert.Single(movements);
-        Assert.Equal(InventoryMovementType.Saida, movements[0].Tipo);
-        Assert.Equal(InventoryMovementReason.Venda, movements[0].Motivo);
-        Assert.Equal(2, movements[0].Quantidade);
+        Assert.Equal(InventoryMovementType.Exit, movements[0].Type);
+        Assert.Equal(InventoryMovementReason.Sale, movements[0].Reason);
+        Assert.Equal(2, movements[0].Quantity);
         Assert.Equal(order.Id, movements[0].OrderId);
     }
 
@@ -166,7 +168,17 @@ public class InventoryOrderIntegrationTests : IDisposable
             Name = "Hambúrguer",
             CategoryId = category.Id,
             Price = 15m,
-            InventoryRequest = new CreateInventoryItemRequest(null, "Hambúrguer 150g", 30, 5, 30, 8m, "UN", null)
+            InventoryRequest = new CreateInventoryItemRequest
+            {
+                ProductId = null,
+                Name = "Hambúrguer 150g",
+                CurrentQuantity = 30,
+                MinQuantity = 5,
+                TotalReceivedQuantity = 30,
+                UnitPrice = 8m,
+                UnitOfMeasure = "UN",
+                Notes = null
+            }
         });
 
         var fries = await _productService.CreateAsync(new CreateProductRequest
@@ -174,7 +186,17 @@ public class InventoryOrderIntegrationTests : IDisposable
             Name = "Batata Frita",
             CategoryId = category.Id,
             Price = 8m,
-            InventoryRequest = new CreateInventoryItemRequest(null, "Batata Frita 200g", 40, 10, 40, 3m, "UN", null)
+            InventoryRequest = new CreateInventoryItemRequest
+            {
+                ProductId = null,
+                Name = "Batata Frita 200g",
+                CurrentQuantity = 40,
+                MinQuantity = 10,
+                TotalReceivedQuantity = 40,
+                UnitPrice = 3m,
+                UnitOfMeasure = "UN",
+                Notes = null
+            }
         });
 
         var drink = await _productService.CreateAsync(new CreateProductRequest
@@ -182,7 +204,17 @@ public class InventoryOrderIntegrationTests : IDisposable
             Name = "Refrigerante",
             CategoryId = category.Id,
             Price = 6m,
-            InventoryRequest = new CreateInventoryItemRequest(null, "Refrigerante 350ml", 50, 10, 50, 2m, "UN", null)
+            InventoryRequest = new CreateInventoryItemRequest
+            {
+                ProductId = null,
+                Name = "Refrigerante 350ml",
+                CurrentQuantity = 50,
+                MinQuantity = 10,
+                TotalReceivedQuantity = 50,
+                UnitPrice = 2m,
+                UnitOfMeasure = "UN",
+                Notes = null
+            }
         });
 
         // Create combo
@@ -219,9 +251,9 @@ public class InventoryOrderIntegrationTests : IDisposable
         Assert.NotNull(drinkItem);
 
         // 2 combos = 2 of each component
-        Assert.Equal(28, burgerItem.QuantidadeAtual); // 30 - 2 = 28
-        Assert.Equal(38, friesItem.QuantidadeAtual); // 40 - 2 = 38
-        Assert.Equal(48, drinkItem.QuantidadeAtual); // 50 - 2 = 48
+        Assert.Equal(28, burgerItem.CurrentQuantity); // 30 - 2 = 28
+        Assert.Equal(38, friesItem.CurrentQuantity); // 40 - 2 = 38
+        Assert.Equal(48, drinkItem.CurrentQuantity); // 50 - 2 = 48
 
         // Verify movements for each component with ComboId
         var movements = await _inventoryMovementRepository.GetByOrderAsync(order.Id, default);
@@ -229,9 +261,9 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         foreach (var movement in movements)
         {
-            Assert.Equal(InventoryMovementType.Saida, movement.Tipo);
-            Assert.Equal(InventoryMovementReason.Venda, movement.Motivo);
-            Assert.Equal(2, movement.Quantidade);
+            Assert.Equal(InventoryMovementType.Exit, movement.Type);
+            Assert.Equal(InventoryMovementReason.Sale, movement.Reason);
+            Assert.Equal(2, movement.Quantity);
             Assert.Equal(order.Id, movement.OrderId);
             Assert.Equal(combo.Id, movement.ComboId);
         }
@@ -248,7 +280,17 @@ public class InventoryOrderIntegrationTests : IDisposable
             Name = "X-Burguer",
             CategoryId = category.Id,
             Price = 25m,
-            InventoryRequest = new CreateInventoryItemRequest(null, "X-Burguer", 20, 5, 20, 8m, "UN", null)
+            InventoryRequest = new CreateInventoryItemRequest
+            {
+                ProductId = null,
+                Name = "X-Burguer",
+                CurrentQuantity = 20,
+                MinQuantity = 5,
+                TotalReceivedQuantity = 20,
+                UnitPrice = 8m,
+                UnitOfMeasure = "UN",
+                Notes = null
+            }
         });
 
         var order = await _orderService.CreateAsync(new CreateOrderRequest());
@@ -265,7 +307,7 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         // Verify stock deducted
         var itemAfterClose = await _inventoryRepository.GetByProductIdAsync(product.Id, default);
-        Assert.Equal(17, itemAfterClose!.QuantidadeAtual); // 20 - 3 = 17
+        Assert.Equal(17, itemAfterClose!.CurrentQuantity); // 20 - 3 = 17
 
         // Act & Assert - Cancel finalized order should throw exception
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -273,11 +315,11 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         // Verify stock NOT restored (order still Finalizado)
         var itemAfterCancelAttempt = await _inventoryRepository.GetByProductIdAsync(product.Id, default);
-        Assert.Equal(17, itemAfterCancelAttempt!.QuantidadeAtual); // Still 17, not restored
+        Assert.Equal(17, itemAfterCancelAttempt!.CurrentQuantity); // Still 17, not restored
 
         // Verify no estorno movement created
         var movements = await _inventoryMovementRepository.GetByOrderAsync(order.Id, default);
-        var estornoMovements = movements.Where(m => m.Motivo == InventoryMovementReason.EstornoVenda).ToList();
+        var estornoMovements = movements.Where(m => m.Reason == InventoryMovementReason.SaleReversal).ToList();
         Assert.Empty(estornoMovements);
     }
 
@@ -309,7 +351,7 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         // Assert - Order closed successfully
         var closedOrder = await _orderRepository.GetByIdAsync(order.Id, default);
-        Assert.Equal(OrderStatus.Finalizado, closedOrder!.Status);
+        Assert.Equal(OrderStatus.Completed, closedOrder!.Status);
 
         // Verify NO log movement was created for product without inventory (current behavior)
         var movements = await _inventoryMovementRepository.GetByOrderAsync(order.Id, default);
@@ -327,7 +369,17 @@ public class InventoryOrderIntegrationTests : IDisposable
             Name = "X-Burguer",
             CategoryId = category.Id,
             Price = 25m,
-            InventoryRequest = new CreateInventoryItemRequest(null, "X-Burguer", 5, 5, 5, 8m, "UN", null)
+            InventoryRequest = new CreateInventoryItemRequest
+            {
+                ProductId = null,
+                Name = "X-Burguer",
+                CurrentQuantity = 5,
+                MinQuantity = 5,
+                TotalReceivedQuantity = 5,
+                UnitPrice = 8m,
+                UnitOfMeasure = "UN",
+                Notes = null
+            }
         });
 
         var order = await _orderService.CreateAsync(new CreateOrderRequest());
@@ -344,8 +396,8 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         // Assert - Stock went negative
         var item = await _inventoryRepository.GetByProductIdAsync(product.Id, default);
-        Assert.Equal(-5, item!.QuantidadeAtual); // 5 - 10 = -5
-        Assert.True(item.EstoqueZerado);
+        Assert.Equal(-5, item!.CurrentQuantity); // 5 - 10 = -5
+        Assert.True(item.IsOutOfStock);
     }
 
     private async Task<Category> CreateCategoryAsync(string name)
@@ -561,7 +613,7 @@ public class InventoryOrderIntegrationTests : IDisposable
             if (dateTo.HasValue)
                 query = query.Where(o => o.OrderDate <= dateTo.Value);
             if (excludeCancelled)
-                query = query.Where(o => o.Status != OrderStatus.Cancelado);
+                query = query.Where(o => o.Status != OrderStatus.Cancelled);
 
             var result = sortDescending ? query.OrderByDescending(o => o.OrderDate) : query.OrderBy(o => o.OrderDate);
             return Task.FromResult<IReadOnlyList<Order>>(result.ToList());
@@ -588,10 +640,10 @@ public class InventoryOrderIntegrationTests : IDisposable
         }
 
         public Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
-            => Task.FromResult<Order?>(_orders.Where(o => (o.Status == OrderStatus.Aberto || o.Status == OrderStatus.EmPreparacao) && (!customerId.HasValue || o.CustomerId == customerId)).OrderByDescending(o => o.OrderDate).FirstOrDefault());
+            => Task.FromResult<Order?>(_orders.Where(o => (o.Status == OrderStatus.Open || o.Status == OrderStatus.InPreparation) && (!customerId.HasValue || o.CustomerId == customerId)).OrderByDescending(o => o.OrderDate).FirstOrDefault());
 
         public Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
-            => Task.FromResult(_orders.Any(o => o.CustomerId == customerId && (o.Status == OrderStatus.Aberto || o.Status == OrderStatus.EmPreparacao)));
+            => Task.FromResult(_orders.Any(o => o.CustomerId == customerId && (o.Status == OrderStatus.Open || o.Status == OrderStatus.InPreparation)));
 
         public Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)
         {
@@ -638,7 +690,7 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         public Task<OrderDto> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken = default)
         {
-            var order = new Order { CustomerId = request.CustomerId, OrderDate = DateTime.Now, Status = OrderStatus.Aberto, TotalAmount = 0, Notes = string.Empty };
+            var order = new Order { CustomerId = request.CustomerId, OrderDate = DateTime.Now, Status = OrderStatus.Open, TotalAmount = 0, Notes = string.Empty };
             _orderRepository.AddAsync(order, cancellationToken).Wait();
             return Task.FromResult(MapToDto(order));
         }
@@ -696,7 +748,7 @@ public class InventoryOrderIntegrationTests : IDisposable
         {
             var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
             if (order == null) throw new InvalidOperationException("Order not found");
-            if (order.Status != OrderStatus.EmPreparacao) throw new InvalidOperationException("Only preparing orders can be marked as ready");
+            if (order.Status != OrderStatus.InPreparation) throw new InvalidOperationException("Only preparing orders can be marked as ready");
             order.MarkAsReady();
             _orderRepository.UpdateAsync(order, cancellationToken).Wait();
             return Task.FromResult(MapToDto(order));
@@ -706,7 +758,7 @@ public class InventoryOrderIntegrationTests : IDisposable
         {
             var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
             if (order == null) throw new InvalidOperationException("Order not found");
-            if (order.Status != OrderStatus.Aberto) throw new InvalidOperationException("Only open orders can start preparation");
+            if (order.Status != OrderStatus.Open) throw new InvalidOperationException("Only open orders can start preparation");
             order.StartPreparation();
             _orderRepository.UpdateAsync(order, cancellationToken).Wait();
             return Task.FromResult(MapToDto(order));
@@ -716,7 +768,7 @@ public class InventoryOrderIntegrationTests : IDisposable
         {
             var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
             if (order == null) throw new InvalidOperationException("Order not found");
-            if (order.Status != OrderStatus.Pronto) throw new InvalidOperationException("Only ready orders can be finalized");
+            if (order.Status != OrderStatus.Ready) throw new InvalidOperationException("Only ready orders can be finalized");
             if (!order.OrderItems.Any()) throw new InvalidOperationException("Order cannot be finalized without items");
             order.Finalize();
             _orderRepository.UpdateAsync(order, cancellationToken).Wait();
@@ -844,8 +896,8 @@ public class InventoryOrderIntegrationTests : IDisposable
         public Task<IReadOnlyList<PendingPayment>> GetAllAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.ToList());
 
-        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(StatusPagamentoPendente status, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.StatusPagamento == status).ToList());
+        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
 
         public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
         {
@@ -863,14 +915,14 @@ public class InventoryOrderIntegrationTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task<decimal> GetSaldoDevedorAsync(int customerId, CancellationToken cancellationToken = default)
+        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
         {
-            var sum = _pendingPayments.Where(p => p.CustomerId == customerId && p.StatusPagamento == StatusPagamentoPendente.NaoPago).Sum(p => p.SaldoPendente);
+            var sum = _pendingPayments.Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid).Sum(p => p.PendingBalance);
             return Task.FromResult(sum);
         }
 
-        public Task<IReadOnlyList<DevedorDto>> GetDevedoresAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<DevedorDto>>([]);
+        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<DebtorDto>>([]);
     }
 
     private sealed class FakeInventoryRepository : IInventoryRepository
@@ -888,10 +940,10 @@ public class InventoryOrderIntegrationTests : IDisposable
         {
             IEnumerable<InventoryItem> query = _items;
             if (apenasBaixo == true)
-                query = query.Where(i => i.EstoqueBaixo);
+                query = query.Where(i => i.IsLowStock);
             if (!string.IsNullOrWhiteSpace(searchTerm))
-                query = query.Where(i => i.Nome.Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
-            return Task.FromResult<IReadOnlyList<InventoryItem>>(query.OrderBy(i => i.Nome).ToList());
+                query = query.Where(i => i.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
+            return Task.FromResult<IReadOnlyList<InventoryItem>>(query.OrderBy(i => i.Name).ToList());
         }
 
         public Task AddAsync(InventoryItem item, CancellationToken cancellationToken = default)
@@ -908,9 +960,9 @@ public class InventoryOrderIntegrationTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task<decimal> GetValorTotalEstoqueAsync(CancellationToken cancellationToken = default)
+        public Task<decimal> GetTotalInventoryValueAsync(CancellationToken cancellationToken = default)
         {
-            var total = _items.Sum(i => i.QuantidadeAtual * i.ValorUnitario);
+            var total = _items.Sum(i => i.CurrentQuantity * i.UnitPrice);
             return Task.FromResult(total);
         }
     }
@@ -923,13 +975,13 @@ public class InventoryOrderIntegrationTests : IDisposable
         public Task<IReadOnlyList<InventoryMovement>> GetByItemAsync(int itemId, DateTime? dataInicio, DateTime? dataFim, CancellationToken cancellationToken = default)
         {
             var query = _movements.Where(m => m.InventoryItemId == itemId);
-            if (dataInicio.HasValue) query = query.Where(m => m.DataHora >= dataInicio.Value);
-            if (dataFim.HasValue) query = query.Where(m => m.DataHora <= dataFim.Value);
-            return Task.FromResult<IReadOnlyList<InventoryMovement>>(query.OrderByDescending(m => m.DataHora).ToList());
+            if (dataInicio.HasValue) query = query.Where(m => m.DateTime >= dataInicio.Value);
+            if (dataFim.HasValue) query = query.Where(m => m.DateTime <= dataFim.Value);
+            return Task.FromResult<IReadOnlyList<InventoryMovement>>(query.OrderByDescending(m => m.DateTime).ToList());
         }
 
         public Task<IReadOnlyList<InventoryMovement>> GetByOrderAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<InventoryMovement>>(_movements.Where(m => m.OrderId == orderId).OrderByDescending(m => m.DataHora).ToList());
+            => Task.FromResult<IReadOnlyList<InventoryMovement>>(_movements.Where(m => m.OrderId == orderId).OrderByDescending(m => m.DateTime).ToList());
 
         public Task AddAsync(InventoryMovement movement, CancellationToken cancellationToken = default)
         {

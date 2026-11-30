@@ -10,78 +10,79 @@ public class Payment
 
     public Order? Order { get; set; }
 
-    public FormaPagamento FormaPagamento { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
 
-    public decimal ValorPago { get; set; }
+    public decimal AmountPaid { get; set; }
 
-    public decimal Troco { get; set; }
+    public decimal Change { get; set; }
 
-    public int Parcelas { get; set; } = 1;
+    public int Installments { get; set; } = 1;
 
-    public decimal ValorParcela => Parcelas > 0 ? Math.Round(ValorPago / Parcelas, 2, MidpointRounding.AwayFromZero) : 0;
+    public decimal InstallmentAmount => Installments > 0 ? Math.Round(AmountPaid / Installments, 2, MidpointRounding.AwayFromZero) : 0;
 
-    public DateTime DataHora { get; set; } = DateTime.Now;
+    public DateTime DateTime { get; set; } = DateTime.Now;
 
     public string? Notes { get; set; }
 
-    public bool Estornado { get; set; }
+    public bool IsReversed { get; set; }
 
-    public DateTime? EstornoDataHora { get; set; }
+    public DateTime? ReversedAt { get; set; }
 
-    public string? EstornoMotivo { get; set; }
+    public string? ReversalReason { get; set; }
 
-    public void Estornar(string motivo)
+    public void Reverse(string reason)
     {
-        if (Estornado)
+        if (IsReversed)
         {
-            throw new InvalidOperationException("Pagamento já foi estornado.");
+            throw new InvalidOperationException("Payment has already been reversed.");
         }
 
-        Estornado = true;
-        EstornoDataHora = DateTime.Now;
-        EstornoMotivo = motivo;
+        IsReversed = true;
+        ReversedAt = DateTime.Now;
+        ReversalReason = reason;
     }
 
     public void Validate(decimal orderTotal)
     {
-        if (ValorPago <= 0)
+        if (AmountPaid <= 0)
         {
-            throw new ArgumentException("Valor pago deve ser maior que zero.", nameof(ValorPago));
+            throw new ArgumentException("Amount paid must be greater than zero.", nameof(AmountPaid));
         }
 
-        if (Parcelas < 1)
+        if (Installments < 1)
         {
-            throw new ArgumentException("Parcelas deve ser maior ou igual a 1.", nameof(Parcelas));
+            throw new ArgumentException("Installments must be greater than or equal to 1.", nameof(Installments));
         }
 
-        if (Parcelas > 12)
+        if (Installments > 12)
         {
-            throw new ArgumentException("Parcelas não pode exceder 12.", nameof(Parcelas));
+            throw new ArgumentException("Installments cannot exceed 12.", nameof(Installments));
         }
 
-        switch (FormaPagamento)
+        switch (PaymentMethod)
         {
-            case FormaPagamento.Dinheiro:
-                if (ValorPago < orderTotal)
+            case PaymentMethod.Cash:
+                if (AmountPaid < orderTotal)
                 {
-                    throw new ArgumentException($"Valor pago (R$ {ValorPago:N2}) insuficiente. Total do pedido: R$ {orderTotal:N2}.", nameof(ValorPago));
+                    throw new ArgumentException($"Amount paid (R$ {AmountPaid:N2}) is insufficient. Order total: R$ {orderTotal:N2}.", nameof(AmountPaid));
                 }
-                Troco = ValorPago - orderTotal;
+                Change = AmountPaid - orderTotal;
                 break;
 
-            case FormaPagamento.Cartao:
-            case FormaPagamento.Pix:
-                if (ValorPago != orderTotal)
+            case PaymentMethod.CreditCard:
+            case PaymentMethod.DebitCard:
+            case PaymentMethod.Pix:
+                if (AmountPaid != orderTotal)
                 {
-                    throw new ArgumentException($"Para {FormaPagamento}, valor pago deve ser igual ao total do pedido (R$ {orderTotal:N2}).", nameof(ValorPago));
+                    throw new ArgumentException($"For {PaymentMethod}, amount paid must equal order total (R$ {orderTotal:N2}).", nameof(AmountPaid));
                 }
-                Troco = 0;
+                Change = 0;
                 break;
 
-            case FormaPagamento.Fiado:
-                // Fiado usa o total do pedido para criar a pendência
-                // ValorPago não é usado no momento do fechamento
-                Troco = 0;
+            case PaymentMethod.OnAccount:
+                // OnAccount uses order total to create pending payment
+                // AmountPaid is not used at closing time
+                Change = 0;
                 break;
         }
     }

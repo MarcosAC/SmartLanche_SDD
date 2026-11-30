@@ -12,7 +12,7 @@ public class MovementTypeToColorConverter : IValueConverter
     {
         if (value is MovementType type)
         {
-            return type == MovementType.Entrada
+            return type == MovementType.Entry
                 ? new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A))  // Green
                 : new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));  // Red
         }

@@ -27,13 +27,14 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 50m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Dinheiro,
-            100m,
-            1,
-            "Teste dinheiro"
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 100m,
+            Installments = 1,
+            Notes = "Teste dinheiro"
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
@@ -49,13 +50,14 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 50m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Dinheiro,
-            50m,
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
@@ -68,18 +70,19 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 100m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Dinheiro,
-            50m, // Insuficiente
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m, // Insuficiente
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("insuficiente", result.ErrorMessage!);
+        Assert.Contains("insufficient", result.ErrorMessage!);
     }
 
     [Fact]
@@ -87,18 +90,19 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 50m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Dinheiro,
-            0m,
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 0m,
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("maior que zero", result.ErrorMessage!);
+        Assert.Contains("greater than zero", result.ErrorMessage!);
     }
 
     #endregion
@@ -110,19 +114,20 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 75m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Cartao,
-            75m,
-            3,
-            "Cartão 3x"
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Installments = 3,
+            Notes = "Cartão 3x"
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.True(result.Success);
         Assert.NotNull(result.Payment);
-        Assert.Equal(FormaPagamento.Cartao, result.Payment!.PaymentMethod);
+        Assert.Equal(PaymentMethod.CreditCard, result.Payment!.PaymentMethod);
         Assert.Equal(3, result.Payment.Installments);
         Assert.Equal(25m, result.Payment.InstallmentAmount);
         Assert.Equal(0m, result.Payment.Change);
@@ -133,18 +138,19 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 100m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Cartao,
-            90m, // Deve ser igual ao total
-            2,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 90m, // Deve ser igual ao total
+            Installments = 2,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("igual ao total", result.ErrorMessage!);
+        Assert.Contains("equal order total", result.ErrorMessage!);
     }
 
     [Fact]
@@ -152,18 +158,19 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 50m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Cartao,
-            50m,
-            0,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 50m,
+            Installments = 0,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("maior ou igual a 1", result.ErrorMessage!);
+        Assert.Contains("greater than or equal to 1", result.ErrorMessage!);
     }
 
     [Fact]
@@ -171,18 +178,19 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 50m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Cartao,
-            50m,
-            13,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 50m,
+            Installments = 13,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("não pode exceder 12", result.ErrorMessage!);
+        Assert.Contains("exceed 12", result.ErrorMessage!);
     }
 
     #endregion
@@ -194,19 +202,20 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 30m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Pix,
-            30m,
-            1,
-            "PIX"
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Pix,
+            AmountPaid = 30m,
+            Installments = 1,
+            Notes = "PIX"
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.True(result.Success);
         Assert.NotNull(result.Payment);
-        Assert.Equal(FormaPagamento.Pix, result.Payment!.PaymentMethod);
+        Assert.Equal(PaymentMethod.Pix, result.Payment!.PaymentMethod);
         Assert.Equal(1, result.Payment.Installments);
         Assert.Equal(30m, result.Payment.InstallmentAmount);
         Assert.Equal(0m, result.Payment.Change);
@@ -217,18 +226,19 @@ public class PaymentServiceTests
     {
         var order = await CreateOrderAsync(total: 50m);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Pix,
-            45m, // Deve ser igual ao total
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Pix,
+            AmountPaid = 45m, // Deve ser igual ao total
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("igual ao total", result.ErrorMessage!);
+        Assert.Contains("equal order total", result.ErrorMessage!);
     }
 
     #endregion
@@ -241,19 +251,20 @@ public class PaymentServiceTests
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(total: 200m, customerId: customer.Id);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Fiado,
-            200m, // Não usado no fiado, mas requerido pelo DTO
-            1,
-            "Fiado para cliente VIP"
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.OnAccount,
+            AmountPaid = 200m, // Não usado no fiado, mas requerido pelo DTO
+            Installments = 1,
+            Notes = "Fiado para cliente VIP"
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.True(result.Success);
         Assert.NotNull(result.Payment);
-        Assert.Equal(FormaPagamento.Fiado, result.Payment!.PaymentMethod);
+        Assert.Equal(PaymentMethod.OnAccount, result.Payment!.PaymentMethod);
         Assert.Equal(0m, result.Payment.Change);
     }
 
@@ -263,19 +274,20 @@ public class PaymentServiceTests
         // PaymentService não valida cliente para Fiado - essa validação é no OrderService.CloseWithPaymentAsync
         var order = await CreateOrderAsync(total: 200m, customerId: null);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Fiado,
-            200m,
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.OnAccount,
+            AmountPaid = 200m,
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         // PaymentService apenas processa o pagamento, não valida regras de negócio de Fiado
         Assert.True(result.Success);
-        Assert.Equal(FormaPagamento.Fiado, result.Payment!.PaymentMethod);
+        Assert.Equal(PaymentMethod.OnAccount, result.Payment!.PaymentMethod);
     }
 
     #endregion
@@ -285,73 +297,76 @@ public class PaymentServiceTests
     [Fact]
     public async Task ProcessPaymentAsync_NonexistentOrder_ReturnsFailure()
     {
-        var request = new ProcessPaymentRequest(
-            999,
-            FormaPagamento.Dinheiro,
-            50m,
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = 999,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("não existe", result.ErrorMessage!);
+        Assert.Contains("does not exist", result.ErrorMessage!);
     }
 
     [Fact]
     public async Task ProcessPaymentAsync_FinalizedOrder_ReturnsFailure()
     {
         var order = await CreateOrderAsync(total: 50m);
-        order.Status = OrderStatus.Finalizado;
+        order.Status = OrderStatus.Completed;
         await _orderRepository.UpdateAsync(order);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Dinheiro,
-            50m,
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("Apenas pedidos em preparação ou prontos podem receber pagamento", result.ErrorMessage!);
+        Assert.Contains("Only orders in preparation or ready can receive payment", result.ErrorMessage!);
     }
 
     [Fact]
     public async Task ProcessPaymentAsync_CancelledOrder_ReturnsFailure()
     {
         var order = await CreateOrderAsync(total: 50m);
-        order.Status = OrderStatus.Cancelado;
+        order.Status = OrderStatus.Cancelled;
         await _orderRepository.UpdateAsync(order);
 
-        var request = new ProcessPaymentRequest(
-            order.Id,
-            FormaPagamento.Dinheiro,
-            50m,
-            1,
-            null
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Installments = 1,
+            Notes = null
+        };
 
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("Apenas pedidos em preparação ou prontos podem receber pagamento", result.ErrorMessage!);
+        Assert.Contains("Only orders in preparation or ready can receive payment", result.ErrorMessage!);
     }
 
     #endregion
 
-    #region EstornarPaymentAsync
+    #region ReversePaymentAsync
 
     [Fact]
-    public async Task EstornarPaymentAsync_ValidPayment_ReturnsSuccess()
+    public async Task ReversePaymentAsync_ValidPayment_ReturnsSuccess()
     {
         var order = await CreateOrderAsync(total: 50m);
-        var payment = await CreatePaymentAsync(order.Id, FormaPagamento.Dinheiro, 50m);
+        var payment = await CreatePaymentAsync(order.Id, PaymentMethod.Cash, 50m);
 
-        var result = await _service.EstornarPaymentAsync(payment.Id, "Erro no caixa");
+        var result = await _service.ReversePaymentAsync(payment.Id, "Erro no caixa");
 
         Assert.True(result.Success);
         Assert.NotNull(result.Payment);
@@ -361,28 +376,28 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task EstornarPaymentAsync_AlreadyEstornado_ReturnsFailure()
+    public async Task ReversePaymentAsync_AlreadyEstornado_ReturnsFailure()
     {
         var order = await CreateOrderAsync(total: 50m);
-        var payment = await CreatePaymentAsync(order.Id, FormaPagamento.Dinheiro, 50m);
+        var payment = await CreatePaymentAsync(order.Id, PaymentMethod.Cash, 50m);
 
         // Primeiro estorno
-        await _service.EstornarPaymentAsync(payment.Id, "Primeiro estorno");
+        await _service.ReversePaymentAsync(payment.Id, "Primeiro estorno");
 
         // Segundo estorno
-        var result = await _service.EstornarPaymentAsync(payment.Id, "Segundo estorno");
+        var result = await _service.ReversePaymentAsync(payment.Id, "Segundo estorno");
 
         Assert.False(result.Success);
-        Assert.Contains("já foi estornado", result.ErrorMessage!);
+        Assert.Contains("already been reversed", result.ErrorMessage!);
     }
 
     [Fact]
-    public async Task EstornarPaymentAsync_NonexistentPayment_ReturnsFailure()
+    public async Task ReversePaymentAsync_NonexistentPayment_ReturnsFailure()
     {
-        var result = await _service.EstornarPaymentAsync(999, "Teste");
+        var result = await _service.ReversePaymentAsync(999, "Teste");
 
         Assert.False(result.Success);
-        Assert.Contains("não encontrado", result.ErrorMessage!);
+        Assert.Contains("not found", result.ErrorMessage!);
     }
 
     #endregion
@@ -395,8 +410,8 @@ public class PaymentServiceTests
         var order1 = await CreateOrderAsync(total: 50m);
         var order2 = await CreateOrderAsync(total: 75m);
 
-        await CreatePaymentAsync(order1.Id, FormaPagamento.Dinheiro, 50m);
-        await CreatePaymentAsync(order2.Id, FormaPagamento.Cartao, 75m);
+        await CreatePaymentAsync(order1.Id, PaymentMethod.Cash, 50m);
+        await CreatePaymentAsync(order2.Id, PaymentMethod.CreditCard, 75m);
 
         var payments = await _service.GetAllAsync();
 
@@ -404,18 +419,18 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsync_WithFormaPagamentoFilter_ReturnsFiltered()
+    public async Task GetAllAsync_WithPaymentMethodFilter_ReturnsFiltered()
     {
         var order1 = await CreateOrderAsync(total: 50m);
         var order2 = await CreateOrderAsync(total: 75m);
 
-        await CreatePaymentAsync(order1.Id, FormaPagamento.Dinheiro, 50m);
-        await CreatePaymentAsync(order2.Id, FormaPagamento.Cartao, 75m);
+        await CreatePaymentAsync(order1.Id, PaymentMethod.Cash, 50m);
+        await CreatePaymentAsync(order2.Id, PaymentMethod.CreditCard, 75m);
 
-        var payments = await _service.GetAllAsync(new PaymentFilterRequest { PaymentMethod = FormaPagamento.Dinheiro });
+        var payments = await _service.GetAllAsync(new PaymentFilterRequest { PaymentMethod = PaymentMethod.Cash });
 
         Assert.Single(payments);
-        Assert.Equal(FormaPagamento.Dinheiro, payments[0].PaymentMethod);
+        Assert.Equal(PaymentMethod.Cash, payments[0].PaymentMethod);
     }
 
     [Fact]
@@ -424,8 +439,8 @@ public class PaymentServiceTests
         var order1 = await CreateOrderAsync(total: 50m);
         var order2 = await CreateOrderAsync(total: 75m);
 
-        await CreatePaymentAsync(order1.Id, FormaPagamento.Dinheiro, 50m, "Cliente João");
-        await CreatePaymentAsync(order2.Id, FormaPagamento.Cartao, 75m, "Cliente Maria");
+        await CreatePaymentAsync(order1.Id, PaymentMethod.Cash, 50m, "Cliente João");
+        await CreatePaymentAsync(order2.Id, PaymentMethod.CreditCard, 75m, "Cliente Maria");
 
         var payments = await _service.GetAllAsync(new PaymentFilterRequest { SearchTerm = "João" });
 
@@ -439,8 +454,8 @@ public class PaymentServiceTests
         var order1 = await CreateOrderAsync(total: 50m);
         var order2 = await CreateOrderAsync(total: 75m);
 
-        await CreatePaymentAsync(order1.Id, FormaPagamento.Dinheiro, 50m);
-        await CreatePaymentAsync(order2.Id, FormaPagamento.Cartao, 75m);
+        await CreatePaymentAsync(order1.Id, PaymentMethod.Cash, 50m);
+        await CreatePaymentAsync(order2.Id, PaymentMethod.CreditCard, 75m);
 
         // Filter by today (payments will have DataHora = DateTime.Now which is today)
         var payments = await _service.GetAllAsync(new PaymentFilterRequest
@@ -460,7 +475,7 @@ public class PaymentServiceTests
     public async Task GetByIdAsync_ExistingPayment_ReturnsPayment()
     {
         var order = await CreateOrderAsync(total: 50m);
-        var payment = await CreatePaymentAsync(order.Id, FormaPagamento.Dinheiro, 50m);
+        var payment = await CreatePaymentAsync(order.Id, PaymentMethod.Cash, 50m);
 
         var result = await _service.GetByIdAsync(payment.Id);
 
@@ -484,12 +499,12 @@ public class PaymentServiceTests
         var order2 = await CreateOrderAsync(total: 75m);
 
         // Dinheiro pode pagar 50 (total 50) - troco 0
-        await CreatePaymentAsync(order1.Id, FormaPagamento.Dinheiro, 50m);
+        await CreatePaymentAsync(order1.Id, PaymentMethod.Cash, 50m);
         // Cartão precisa ser igual ao total - mas order1 já fechou? Não, PaymentService não fecha pedido
         // Vamos usar outro pedido para o segundo pagamento
         var order3 = await CreateOrderAsync(total: 25m);
-        await CreatePaymentAsync(order3.Id, FormaPagamento.Pix, 25m);
-        await CreatePaymentAsync(order2.Id, FormaPagamento.Cartao, 75m);
+        await CreatePaymentAsync(order3.Id, PaymentMethod.Pix, 25m);
+        await CreatePaymentAsync(order2.Id, PaymentMethod.CreditCard, 75m);
 
         var payments = await _service.GetByOrderIdAsync(order1.Id);
 
@@ -518,7 +533,7 @@ public class PaymentServiceTests
         var order = new Order
         {
             CustomerId = customerId,
-            Status = OrderStatus.EmPreparacao,
+            Status = OrderStatus.InPreparation,
             TotalAmount = total,
             OrderDate = date ?? DateTime.Now
         };
@@ -526,15 +541,16 @@ public class PaymentServiceTests
         return order;
     }
 
-    private async Task<PaymentDto> CreatePaymentAsync(int orderId, FormaPagamento forma, decimal valorPago, string? obs = null, DateTime? date = null)
+    private async Task<PaymentDto> CreatePaymentAsync(int orderId, PaymentMethod forma, decimal valorPago, string? obs = null, DateTime? date = null)
     {
-        var request = new ProcessPaymentRequest(
-            orderId,
-            forma,
-            valorPago,
-            forma == FormaPagamento.Cartao ? 2 : 1,
-            obs
-        );
+        var request = new ProcessPaymentRequest
+        {
+            OrderId = orderId,
+            PaymentMethod = forma,
+            AmountPaid = valorPago,
+            Installments = forma == PaymentMethod.CreditCard ? 2 : 1,
+            Notes = obs
+        };
         var result = await _service.ProcessPaymentAsync(request);
         return result.Payment!;
     }
@@ -572,7 +588,7 @@ public class PaymentServiceTests
             }
 
             if (excludeCancelled)
-                query = query.Where(o => o.Status != OrderStatus.Cancelado);
+                query = query.Where(o => o.Status != OrderStatus.Cancelled);
 
             return Task.FromResult<IReadOnlyList<Order>>(query.OrderByDescending(o => o.OrderDate).ToList());
         }
@@ -610,14 +626,14 @@ public class PaymentServiceTests
 
         public Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
         {
-            var query = _orders.Where(o => o.Status == OrderStatus.EmPreparacao);
+            var query = _orders.Where(o => o.Status == OrderStatus.InPreparation);
             if (customerId.HasValue)
                 query = query.Where(o => o.CustomerId == customerId.Value);
             return Task.FromResult<Order?>(query.OrderByDescending(o => o.OrderDate).FirstOrDefault());
         }
 
         public Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
-            => Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.EmPreparacao));
+            => Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.InPreparation));
 
         public Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<OrderItem>>([]);
@@ -668,16 +684,16 @@ public class PaymentServiceTests
                 }
 
                 if (filter.PaymentMethod.HasValue)
-                    query = query.Where(p => p.FormaPagamento == filter.PaymentMethod.Value);
+                    query = query.Where(p => p.PaymentMethod == filter.PaymentMethod.Value);
 
                 if (filter.StartDate.HasValue)
-                    query = query.Where(p => p.DataHora >= filter.StartDate.Value);
+                    query = query.Where(p => p.DateTime >= filter.StartDate.Value);
 
                 if (filter.EndDate.HasValue)
-                    query = query.Where(p => p.DataHora <= filter.EndDate.Value);
+                    query = query.Where(p => p.DateTime <= filter.EndDate.Value);
             }
 
-            return Task.FromResult<IReadOnlyList<Payment>>(query.OrderByDescending(p => p.DataHora).ToList());
+            return Task.FromResult<IReadOnlyList<Payment>>(query.OrderByDescending(p => p.DateTime).ToList());
         }
 
         public Task<Payment> AddAsync(Payment payment, CancellationToken cancellationToken = default)

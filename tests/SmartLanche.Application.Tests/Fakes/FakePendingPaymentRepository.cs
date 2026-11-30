@@ -34,23 +34,23 @@ public sealed class FakePendingPaymentRepository : FakeRepositoryBase<PendingPay
         return Task.FromResult<IReadOnlyList<PendingPayment>>(_entities.Values.ToList());
     }
 
-    public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(StatusPagamentoPendente status, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
     {
-        var payments = _entities.Values.Where(p => p.StatusPagamento == status).ToList();
+        var payments = _entities.Values.Where(p => p.PaymentStatus == status).ToList();
         return Task.FromResult<IReadOnlyList<PendingPayment>>(payments);
     }
 
-    public Task<decimal> GetSaldoDevedorAsync(int customerId, CancellationToken cancellationToken = default)
+    public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
     {
         var sum = _entities.Values
-            .Where(p => p.CustomerId == customerId && p.StatusPagamento == StatusPagamentoPendente.NaoPago)
-            .Sum(p => p.SaldoPendente);
+            .Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid)
+            .Sum(p => p.PendingBalance);
         return Task.FromResult(sum);
     }
 
-    public Task<IReadOnlyList<SmartLanche.Application.DTOs.DevedorDto>> GetDevedoresAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<SmartLanche.Application.DTOs.DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IReadOnlyList<SmartLanche.Application.DTOs.DevedorDto>>([]);
+        return Task.FromResult<IReadOnlyList<SmartLanche.Application.DTOs.DebtorDto>>([]);
     }
 
     public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)

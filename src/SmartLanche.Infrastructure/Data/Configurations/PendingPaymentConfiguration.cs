@@ -13,24 +13,24 @@ public class PendingPaymentConfiguration : IEntityTypeConfiguration<PendingPayme
 
         builder.HasKey(pp => pp.Id);
 
-        builder.Property(pp => pp.ValorOriginal)
+        builder.Property(pp => pp.OriginalAmount)
             .IsRequired()
             .HasColumnType("decimal(18,2)")
             .HasPrecision(18, 2);
 
-        builder.Property(pp => pp.ValorPago)
+        builder.Property(pp => pp.AmountPaid)
             .IsRequired()
             .HasColumnType("decimal(18,2)")
             .HasPrecision(18, 2);
 
-        builder.Property(pp => pp.DataHora)
+        builder.Property(pp => pp.DateTime)
             .IsRequired();
 
-        builder.Property(pp => pp.StatusPagamento)
+        builder.Property(pp => pp.PaymentStatus)
             .IsRequired()
             .HasConversion<int>();
 
-        builder.Property(pp => pp.DataPagamento)
+        builder.Property(pp => pp.PaymentDate)
             .IsRequired(false);
 
         builder.Property(pp => pp.Notes)
@@ -53,7 +53,7 @@ public class PendingPaymentConfiguration : IEntityTypeConfiguration<PendingPayme
 
         builder.HasIndex(pp => pp.CustomerId);
         builder.HasIndex(pp => pp.OrderId).IsUnique();
-        builder.HasIndex(pp => pp.StatusPagamento);
+        builder.HasIndex(pp => pp.PaymentStatus);
     }
 }
 
@@ -65,15 +65,15 @@ public class PendingPaymentHistoryConfiguration : IEntityTypeConfiguration<Pendi
 
         builder.HasKey(h => h.Id);
 
-        builder.Property(h => h.ValorPago)
+        builder.Property(h => h.AmountPaid)
             .IsRequired()
             .HasColumnType("decimal(18,2)")
             .HasPrecision(18, 2);
 
-        builder.Property(h => h.DataHora)
+        builder.Property(h => h.DateTime)
             .IsRequired();
 
-        builder.Property(h => h.FormaPagamento)
+        builder.Property(h => h.PaymentMethod)
             .IsRequired()
             .HasConversion<int>();
 

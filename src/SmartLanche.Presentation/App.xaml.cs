@@ -130,7 +130,7 @@ public partial class App : System.Windows.Application
                     services.AddTransient<PaymentListViewModel>();
 
                     services.AddTransient<PendingPaymentHistoryViewModel>();
-                    services.AddTransient<DevedoresViewModel>();
+                    services.AddTransient<DebtorsViewModel>();
 
                     // Main window
                     services.AddTransient<MainWindow>();

@@ -7,9 +7,9 @@ public enum StockStatus
     [Description("Normal")]
     Normal = 0,
 
-    [Description("Baixo")]
+    [Description("Low")]
     Low = 1,
 
-    [Description("Zerado")]
+    [Description("Out of Stock")]
     OutOfStock = 2
 }

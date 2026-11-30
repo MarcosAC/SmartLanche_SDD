@@ -11,7 +11,7 @@ public sealed class PaymentListViewModel : ListViewModelBase<PaymentDto, IPaymen
 {
     private readonly IToastNotificationService _toastService;
 
-    private FormaPagamento? _selectedFormaPagamento;
+    private PaymentMethod? _selectedPaymentMethod;
     private DateTime? _dateFrom;
     private DateTime? _dateTo;
 
@@ -19,12 +19,12 @@ public sealed class PaymentListViewModel : ListViewModelBase<PaymentDto, IPaymen
     public ICommand ViewPaymentCommand { get; }
     public ICommand EstornarPaymentCommand { get; }
 
-    public FormaPagamento? SelectedFormaPagamento
+    public PaymentMethod? SelectedPaymentMethod
     {
-        get => _selectedFormaPagamento;
+        get => _selectedPaymentMethod;
         set
         {
-            if (SetProperty(ref _selectedFormaPagamento, value))
+            if (SetProperty(ref _selectedPaymentMethod, value))
             {
                 _ = LoadAsync();
             }
@@ -68,7 +68,7 @@ public sealed class PaymentListViewModel : ListViewModelBase<PaymentDto, IPaymen
 
         RefreshCommand = new RelayCommand(async _ => await LoadAsync(), _ => !IsLoading);
         ViewPaymentCommand = new RelayCommand(async param => await ViewPaymentAsync(param), _ => !IsLoading);
-        EstornarPaymentCommand = new RelayCommand(async param => await EstornarPaymentAsync(param), _ => !IsLoading);
+        EstornarPaymentCommand = new RelayCommand(async param => await ReversePaymentAsync(param), _ => !IsLoading);
     }
 
     protected override async Task<IReadOnlyList<PaymentDto>> GetItemsAsync()
@@ -76,7 +76,7 @@ public sealed class PaymentListViewModel : ListViewModelBase<PaymentDto, IPaymen
         var request = new PaymentFilterRequest
         {
             SearchTerm = string.IsNullOrWhiteSpace(SearchText) ? null : SearchText,
-            PaymentMethod = SelectedFormaPagamento.HasValue ? SelectedFormaPagamento.Value : null,
+            PaymentMethod = SelectedPaymentMethod.HasValue ? SelectedPaymentMethod.Value : null,
             StartDate = DateFrom,
             EndDate = DateTo?.AddDays(1).AddTicks(-1)
         };
@@ -141,7 +141,7 @@ public sealed class PaymentListViewModel : ListViewModelBase<PaymentDto, IPaymen
         System.Windows.MessageBox.Show(message, "Detalhes do Pagamento", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
     }
 
-    private async Task EstornarPaymentAsync(object? parameter)
+    private async Task ReversePaymentAsync(object? parameter)
     {
         if (parameter is not PaymentDto payment) return;
 
@@ -162,7 +162,7 @@ public sealed class PaymentListViewModel : ListViewModelBase<PaymentDto, IPaymen
 
         await ExecuteWithLoadingAsync(async () =>
         {
-            var estornoResult = await Service.EstornarPaymentAsync(payment.Id, "Estorno manual via interface");
+            var estornoResult = await Service.ReversePaymentAsync(payment.Id, "Estorno manual via interface");
 
             if (estornoResult.Success)
             {

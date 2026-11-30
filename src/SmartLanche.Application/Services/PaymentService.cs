@@ -24,12 +24,12 @@ public class PaymentService : IPaymentService
 
         if (order is null)
         {
-            return new ProcessPaymentResult(false, null, "O pedido informado não existe.");
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "The specified order does not exist." };
         }
 
-        if (order.Status != OrderStatus.EmPreparacao && order.Status != OrderStatus.Pronto)
+        if (order.Status != OrderStatus.InPreparation && order.Status != OrderStatus.Ready)
         {
-            return new ProcessPaymentResult(false, null, "Apenas pedidos em preparação ou prontos podem receber pagamento.");
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Only orders in preparation or ready can receive payment." };
         }
 
         try
@@ -37,9 +37,9 @@ public class PaymentService : IPaymentService
             var payment = new Payment
             {
                 OrderId = request.OrderId,
-                FormaPagamento = request.PaymentMethod,
-                ValorPago = request.AmountPaid,
-                Parcelas = request.Installments,
+                PaymentMethod = request.PaymentMethod,
+                AmountPaid = request.AmountPaid,
+                Installments = request.Installments,
                 Notes = request.Notes
             };
 
@@ -49,15 +49,15 @@ public class PaymentService : IPaymentService
 
             var paymentDto = MapToDto(payment);
 
-            return new ProcessPaymentResult(true, paymentDto, null);
+            return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
         }
         catch (ArgumentException ex)
         {
-            return new ProcessPaymentResult(false, null, ex.Message);
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
         }
         catch (InvalidOperationException ex)
         {
-            return new ProcessPaymentResult(false, null, ex.Message);
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
         }
     }
 
@@ -82,51 +82,53 @@ public class PaymentService : IPaymentService
         return payments.Select(MapToDto).ToList();
     }
 
-    public async Task<ProcessPaymentResult> EstornarPaymentAsync(int paymentId, string motivo, CancellationToken cancellationToken = default)
+    public async Task<ProcessPaymentResult> ReversePaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
     {
         var payment = await _paymentRepository.GetByIdTrackedAsync(paymentId, cancellationToken);
 
         if (payment is null)
         {
-            return new ProcessPaymentResult(false, null, "Pagamento não encontrado.");
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment not found." };
         }
 
-        if (payment.Estornado)
+        if (payment.IsReversed)
         {
-            return new ProcessPaymentResult(false, null, "Pagamento já foi estornado.");
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment has already been reversed." };
         }
 
         try
         {
-            payment.Estornar(motivo);
+            payment.Reverse(reason);
 
             await _paymentRepository.UpdateAsync(payment, cancellationToken);
 
             var paymentDto = MapToDto(payment);
 
-            return new ProcessPaymentResult(true, paymentDto, null);
+            return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
         }
         catch (InvalidOperationException ex)
         {
-            return new ProcessPaymentResult(false, null, ex.Message);
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
         }
     }
 
     private static PaymentDto MapToDto(Payment payment)
     {
-        return new PaymentDto(
-            payment.Id,
-            payment.OrderId,
-            payment.Order?.Customer?.Name,
-            payment.FormaPagamento,
-            payment.ValorPago,
-            payment.Troco,
-            payment.Parcelas,
-            payment.ValorParcela,
-            payment.DataHora,
-            payment.Notes,
-            payment.Estornado,
-            payment.EstornoDataHora,
-            payment.EstornoMotivo);
+        return new PaymentDto
+        {
+            Id = payment.Id,
+            OrderId = payment.OrderId,
+            CustomerName = payment.Order?.Customer?.Name,
+            PaymentMethod = payment.PaymentMethod,
+            AmountPaid = payment.AmountPaid,
+            Change = payment.Change,
+            Installments = payment.Installments,
+            InstallmentAmount = payment.InstallmentAmount,
+            DateTime = payment.DateTime,
+            Notes = payment.Notes,
+            IsReversed = payment.IsReversed,
+            ReversedAt = payment.ReversedAt,
+            ReversalReason = payment.ReversalReason
+        };
     }
 }

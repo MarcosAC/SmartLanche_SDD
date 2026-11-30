@@ -2,9 +2,9 @@ using System.Windows.Controls;
 
 namespace SmartLanche.Presentation.Views.Payments;
 
-public partial class DevedoresView : UserControl
+public partial class DebtorsView : UserControl
 {
-    public DevedoresView()
+    public DebtorsView()
     {
         InitializeComponent();
     }

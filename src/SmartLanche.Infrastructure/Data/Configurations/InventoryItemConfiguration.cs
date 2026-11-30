@@ -22,31 +22,31 @@ public class InventoryItemConfiguration : IEntityTypeConfiguration<InventoryItem
             .IsUnique()
             .HasFilter("[ProductId] IS NOT NULL");
 
-        builder.Property(i => i.Nome)
+        builder.Property(i => i.Name)
             .IsRequired()
             .HasMaxLength(150);
 
-        builder.Property(i => i.QuantidadeAtual)
+        builder.Property(i => i.CurrentQuantity)
             .IsRequired()
             .HasColumnType("decimal(18,4)")
             .HasPrecision(18, 4);
 
-        builder.Property(i => i.QuantidadeMinima)
+        builder.Property(i => i.MinQuantity)
             .IsRequired()
             .HasColumnType("decimal(18,4)")
             .HasPrecision(18, 4);
 
-        builder.Property(i => i.QuantidadeTotalRecebida)
+        builder.Property(i => i.TotalReceivedQuantity)
             .IsRequired()
             .HasColumnType("decimal(18,4)")
             .HasPrecision(18, 4);
 
-        builder.Property(i => i.ValorUnitario)
+        builder.Property(i => i.UnitPrice)
             .IsRequired()
             .HasColumnType("decimal(18,4)")
             .HasPrecision(18, 4);
 
-        builder.Property(i => i.UnidadeMedida)
+        builder.Property(i => i.UnitOfMeasure)
             .IsRequired()
             .HasMaxLength(20);
 
@@ -54,7 +54,7 @@ public class InventoryItemConfiguration : IEntityTypeConfiguration<InventoryItem
             .HasMaxLength(500)
             .IsRequired(false);
 
-        builder.HasOne(i => i.Produto)
+        builder.HasOne(i => i.Product)
             .WithOne()
             .HasForeignKey<InventoryItem>(i => i.ProductId)
             .OnDelete(DeleteBehavior.SetNull);
@@ -64,8 +64,8 @@ public class InventoryItemConfiguration : IEntityTypeConfiguration<InventoryItem
             .HasForeignKey(m => m.InventoryItemId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.Ignore(i => i.EstoqueBaixo);
-        builder.Ignore(i => i.EstoqueZerado);
-        builder.Ignore(i => i.ValorTotalEstoque);
+        builder.Ignore(i => i.IsLowStock);
+        builder.Ignore(i => i.IsOutOfStock);
+        builder.Ignore(i => i.TotalValue);
     }
 }

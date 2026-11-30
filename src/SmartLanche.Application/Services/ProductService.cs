@@ -17,7 +17,7 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
         _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
     }
 
-    protected override string GetEntityName() => "Produto";
+    protected override string GetEntityName() => "Product";
 
     protected override async Task<IReadOnlyList<Product>> GetAllEntitiesAsync(IProductRepository repository, bool? isActive, CancellationToken cancellationToken)
     {
@@ -73,7 +73,7 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
 
             if (category is null)
             {
-                throw new InvalidOperationException("A categoria informada não existe.");
+                throw new InvalidOperationException("The specified category does not exist.");
             }
 
             if (!category.IsActive)
@@ -97,7 +97,17 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
             // Create InventoryItem if requested (now entity.Id is set)
             if (request.InventoryRequest is not null)
             {
-                var inventoryRequest = request.InventoryRequest with { ProductId = product.Id };
+                var inventoryRequest = new CreateInventoryItemRequest
+                {
+                    ProductId = product.Id,
+                    Name = request.InventoryRequest.Name,
+                    CurrentQuantity = request.InventoryRequest.CurrentQuantity,
+                    MinQuantity = request.InventoryRequest.MinQuantity,
+                    TotalReceivedQuantity = request.InventoryRequest.TotalReceivedQuantity,
+                    UnitPrice = request.InventoryRequest.UnitPrice,
+                    UnitOfMeasure = request.InventoryRequest.UnitOfMeasure,
+                    Notes = request.InventoryRequest.Notes
+                };
                 await _inventoryService.CreateAsync(inventoryRequest, ct);
             }
 
@@ -124,19 +134,19 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
 
             if (entity is null)
             {
-                throw new InvalidOperationException($"{GetEntityName()} não encontrado.");
+                throw new InvalidOperationException($"{GetEntityName()} not found.");
             }
 
             var category = await categoryRepository.GetByIdAsync(request.CategoryId, ct);
 
             if (category is null)
             {
-                throw new InvalidOperationException("A categoria informada não existe.");
+                throw new InvalidOperationException("The specified category does not exist.");
             }
 
             if (!category.IsActive)
             {
-                throw new InvalidOperationException("Não é permitido mover o produto para uma categoria inativa.");
+                throw new InvalidOperationException("Cannot move product to an inactive category.");
             }
 
             entity.Name = request.Name.Trim();
@@ -172,22 +182,22 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
     {
         if (string.IsNullOrWhiteSpace(name))
         {
-            throw new ArgumentException("O nome do produto é obrigatório.", nameof(name));
+            throw new ArgumentException("Product name is required.", nameof(name));
         }
 
         if (name.Trim().Length > 150)
         {
-            throw new ArgumentException("O nome do produto deve possuir no máximo 150 caracteres.", nameof(name));
+            throw new ArgumentException("Product name must be at most 150 characters.", nameof(name));
         }
 
         if (price < 0)
         {
-            throw new ArgumentException("O preço do produto não pode ser negativo.", nameof(price));
+            throw new ArgumentException("Product price cannot be negative.", nameof(price));
         }
 
         if (description is not null && description.Length > 500)
         {
-            throw new ArgumentException("A descrição do produto deve possuir no máximo 500 caracteres.", nameof(description));
+            throw new ArgumentException("Product description must be at most 500 characters.", nameof(description));
         }
 
         return Task.CompletedTask;
@@ -195,14 +205,14 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
 
     private static Task ValidateInventoryRequestAsync(CreateInventoryItemRequest request, CancellationToken cancellationToken)
     {
-        if (request.ValorUnitario < 0)
+        if (request.UnitPrice < 0)
         {
-            throw new ArgumentException("O valor unitário do item de estoque não pode ser negativo.", nameof(request.ValorUnitario));
+            throw new ArgumentException("Inventory item unit price cannot be negative.", nameof(request.UnitPrice));
         }
 
-        if (request.QuantidadeMinima < 0)
+        if (request.MinQuantity < 0)
         {
-            throw new ArgumentException("A quantidade mínima do item de estoque não pode ser negativa.", nameof(request.QuantidadeMinima));
+            throw new ArgumentException("Inventory item minimum quantity cannot be negative.", nameof(request.MinQuantity));
         }
 
         return Task.CompletedTask;

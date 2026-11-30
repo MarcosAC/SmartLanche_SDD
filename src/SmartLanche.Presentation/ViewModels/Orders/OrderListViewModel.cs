@@ -66,10 +66,10 @@ public sealed class OrderListViewModel : ListViewModelBase<OrderDto, IOrderServi
         RequestEditItem += (order) => RequestViewOrder?.Invoke(order);
 
         CloseOrderCommand = new RelayCommand(async _ => await CloseOrderAsync(),
-            _ => SelectedItem?.Status == OrderStatus.EmPreparacao && !IsLoading);
+            _ => SelectedItem?.Status == OrderStatus.InPreparation && !IsLoading);
 
         MarkAsReadyCommand = new RelayCommand(async _ => await MarkAsReadyAsync(),
-            _ => SelectedItem?.Status == OrderStatus.EmPreparacao && !IsLoading);
+            _ => SelectedItem?.Status == OrderStatus.InPreparation && !IsLoading);
 
         FinalizeOrderCommand = new RelayCommand(_ =>
             {
@@ -77,12 +77,12 @@ public sealed class OrderListViewModel : ListViewModelBase<OrderDto, IOrderServi
                 {
                     RequestCloseOrder?.Invoke(SelectedItem);
                 }
-            }, _ => SelectedItem?.Status == OrderStatus.Pronto && !IsLoading);
+            }, _ => SelectedItem?.Status == OrderStatus.Ready && !IsLoading);
 
         CancelOrderCommand = new RelayCommand(async _ => await CancelOrderAsync(),
             _ => SelectedItem is not null &&
-                 SelectedItem.Status != OrderStatus.Cancelado &&
-                 SelectedItem.Status != OrderStatus.Finalizado &&
+                 SelectedItem.Status != OrderStatus.Cancelled &&
+                 SelectedItem.Status != OrderStatus.Completed &&
                  !IsLoading);
     }
 
@@ -96,7 +96,7 @@ public sealed class OrderListViewModel : ListViewModelBase<OrderDto, IOrderServi
             DateTo = DateTo,
             SortBy = SortColumn,
             SortDescending = SortDescending,
-            ExcludeCancelled = SelectedStatus.HasValue && SelectedStatus != OrderStatus.Cancelado
+            ExcludeCancelled = SelectedStatus.HasValue && SelectedStatus != OrderStatus.Cancelled
         };
 
         return await Service.GetAllAsync(filter);

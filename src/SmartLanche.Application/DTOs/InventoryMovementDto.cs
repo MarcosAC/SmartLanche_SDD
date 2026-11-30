@@ -2,29 +2,29 @@ using SmartLanche.Domain.Enums;
 
 namespace SmartLanche.Application.DTOs;
 
-public sealed record InventoryMovementDto(
-    int Id,
-    int InventoryItemId,
-    string ItemNome,
-    InventoryMovementType Tipo,
-    InventoryMovementReason Motivo,
-    decimal Quantidade,
-    decimal ValorUnitario,
-    decimal ValorTotal,
-    DateTime DataHora,
-    int? OrderId,
-    int? ComboId,
-    string? Fornecedor,
-    string? Notes
-)
+public class InventoryMovementDto
 {
+    public int Id { get; set; }
+    public int InventoryItemId { get; set; }
+    public string ItemName { get; set; } = string.Empty;
+    public InventoryMovementType Type { get; set; }
+    public InventoryMovementReason Reason { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal TotalValue { get; set; }
+    public DateTime DateTime { get; set; }
+    public int? OrderId { get; set; }
+    public int? ComboId { get; set; }
+    public string? Supplier { get; set; }
+    public string? Notes { get; set; }
 
-    public DateTime CreatedAt => DataHora;
-    public InventoryMovementType Type => Tipo;
-    public string Origin => Motivo.ToString();
-    public decimal Quantity => Quantidade;
+    // XAML-friendly property aliases (for backward compatibility with existing bindings)
+    public DateTime CreatedAt => DateTime;
+    public InventoryMovementType Tipo => Type;
+    public string Origin => Reason.ToString();
+    public decimal Quantidade => Quantity;
     public decimal PreviousQuantity => 0;
     public decimal NewQuantity => 0;
-    public string Reason => Notes ?? Motivo.ToString();
-    public string ReferenceId => OrderId.HasValue ? $"Pedido #{OrderId}" : (ComboId.HasValue ? $"Combo #{ComboId}" : (Fornecedor ?? string.Empty));
+    public string ReasonDescription => Notes ?? Reason.ToString();
+    public string ReferenceId => OrderId.HasValue ? $"Order #{OrderId}" : (ComboId.HasValue ? $"Combo #{ComboId}" : (Supplier ?? string.Empty));
 }

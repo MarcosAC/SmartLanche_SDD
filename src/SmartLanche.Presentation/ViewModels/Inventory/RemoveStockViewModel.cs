@@ -94,13 +94,15 @@ public sealed class RemoveStockViewModel : INotifyPropertyChanged
 
         try
         {
-            var request = new RegistrarSaidaRequest(
-                InventoryItemId,
-                Quantity,
-                InventoryMovementReason.Ajuste,
-                Note);
+            var request = new RegisterExitRequest
+            {
+                InventoryItemId = InventoryItemId,
+                Quantity = Quantity,
+                Reason = InventoryMovementReason.Adjustment,
+                Notes = Note
+            };
 
-            await _inventoryService.RegistrarSaidaAsync(request);
+            await _inventoryService.RegisterExitAsync(request);
             _toastService.ShowSuccess("Saída de estoque registrada com sucesso");
             RequestClose?.Invoke();
         }

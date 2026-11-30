@@ -9,17 +9,17 @@ using SmartLanche.Presentation.Services;
 
 namespace SmartLanche.Presentation.ViewModels.Payments;
 
-public sealed class DevedoresViewModel : INotifyPropertyChanged
+public sealed class DebtorsViewModel : INotifyPropertyChanged
 {
     private readonly ICustomerService _customerService;
     private readonly IPendingPaymentService _pendingPaymentService;
     private readonly IToastNotificationService _toastService;
 
-    private ObservableCollection<DevedorDto> _devedores = [];
+    private ObservableCollection<DebtorDto> _debtors = [];
     private bool _isLoading;
-    private decimal _totalDevedor;
+    private decimal _totalDebt;
 
-    public DevedoresViewModel(
+    public DebtorsViewModel(
         ICustomerService customerService,
         IPendingPaymentService pendingPaymentService,
         IToastNotificationService toastService)
@@ -32,7 +32,7 @@ public sealed class DevedoresViewModel : INotifyPropertyChanged
         RefreshCommand = new RelayCommand(async _ => await LoadAsync(), _ => !IsLoading);
     }
 
-    public ObservableCollection<DevedorDto> Devedores { get; } = [];
+    public ObservableCollection<DebtorDto> Debtors { get; } = [];
 
     public ICommand LoadCommand { get; }
     public ICommand RefreshCommand { get; }
@@ -43,15 +43,15 @@ public sealed class DevedoresViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _isLoading, value);
     }
 
-    public decimal TotalDevedor
+    public decimal TotalDebt
     {
-        get => _totalDevedor;
-        private set => SetProperty(ref _totalDevedor, value);
+        get => _totalDebt;
+        private set => SetProperty(ref _totalDebt, value);
     }
 
-    public string TotalDevedorFormatted => $"R$ {TotalDevedor:N2}";
+    public string TotalDebtFormatted => $"${TotalDebt:N2}";
 
-    public int TotalDevedoresCount => Devedores.Count;
+    public int TotalDebtorsCount => Debtors.Count;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -66,21 +66,21 @@ public sealed class DevedoresViewModel : INotifyPropertyChanged
         {
             IsLoading = true;
 
-            var devedores = await _customerService.GetDevedoresAsync();
+            var debtors = await _customerService.GetDebtorsAsync();
 
-            Devedores.Clear();
-            foreach (var devedor in devedores)
+            Debtors.Clear();
+            foreach (var debtor in debtors)
             {
-                Devedores.Add(devedor);
+                Debtors.Add(debtor);
             }
 
-            TotalDevedor = Devedores.Sum(d => d.DebtBalance);
-            OnPropertyChanged(nameof(TotalDevedorFormatted));
-            OnPropertyChanged(nameof(TotalDevedoresCount));
+            TotalDebt = Debtors.Sum(d => d.DebtBalance);
+            OnPropertyChanged(nameof(TotalDebtFormatted));
+            OnPropertyChanged(nameof(TotalDebtorsCount));
         }
         catch (Exception ex)
         {
-            _toastService.ShowError($"Erro ao carregar relatório de inadimplência: {ex.Message}");
+            _toastService.ShowError($"Error loading debtors report: {ex.Message}");
         }
         finally
         {

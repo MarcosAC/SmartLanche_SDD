@@ -97,11 +97,13 @@ public sealed class EditMinStockViewModel : INotifyPropertyChanged
 
         try
         {
-            var request = new UpdateInventoryItemRequest(
-                MinQuantity,
-                ValorUnitario,
-                UnidadeMedida,
-                Notes);
+            var request = new UpdateInventoryItemRequest
+            {
+                MinQuantity = MinQuantity,
+                UnitPrice = ValorUnitario,
+                UnitOfMeasure = UnidadeMedida,
+                Notes = Notes
+            };
 
             await _inventoryService.UpdateAsync(InventoryItemId, request);
             _toastService.ShowSuccess("Quantidade mínima atualizada com sucesso");

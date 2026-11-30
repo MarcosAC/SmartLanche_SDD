@@ -153,9 +153,9 @@ public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto,
             Items.Add(item);
         }
 
-        StatusText = $"{Items.Count} itens no estoque";
+        StatusText = $"{Items.Count} itens em estoque";
         TotalItemsCount = Items.Count;
-        TotalInventoryValue = Items.Sum(i => i.ValorTotalEstoque);
+        TotalInventoryValue = Items.Sum(i => i.TotalValue);
     }
 
     public override async Task LoadAsync()
@@ -165,20 +165,22 @@ public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto,
 
     private static InventoryItemDto MapToDto(InventoryItem item)
     {
-        return new InventoryItemDto(
-            item.Id,
-            item.ProductId,
-            item.Produto?.Name,
-            item.Nome,
-            item.QuantidadeAtual,
-            item.QuantidadeMinima,
-            item.QuantidadeTotalRecebida,
-            item.ValorUnitario,
-            item.UnidadeMedida,
-            item.Notes,
-            item.EstoqueBaixo,
-            item.EstoqueZerado,
-            item.ValorTotalEstoque);
+        return new InventoryItemDto
+        {
+            Id = item.Id,
+            ProductId = item.ProductId,
+            ProductName = item.Product?.Name,
+            Name = item.Name,
+            CurrentQuantity = item.CurrentQuantity,
+            MinQuantity = item.MinQuantity,
+            TotalReceivedQuantity = item.TotalReceivedQuantity,
+            UnitPrice = item.UnitPrice,
+            UnitOfMeasure = item.UnitOfMeasure,
+            Notes = item.Notes,
+            IsLowStock = item.IsLowStock,
+            IsOutOfStock = item.IsOutOfStock,
+            TotalValue = item.TotalValue
+        };
     }
 
     private void OnAddStock(InventoryItemDto? item)

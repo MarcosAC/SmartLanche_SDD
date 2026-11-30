@@ -13,7 +13,7 @@ public class CancelOrderVisibilityConverter : IValueConverter
         if (value is OrderStatus status)
         {
             // Show Cancel button for all statuses except Cancelado and Finalizado
-            return status != OrderStatus.Cancelado && status != OrderStatus.Finalizado
+            return status != OrderStatus.Cancelled && status != OrderStatus.Completed
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }

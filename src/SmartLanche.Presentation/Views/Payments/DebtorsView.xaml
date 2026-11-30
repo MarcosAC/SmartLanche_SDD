@@ -1,4 +1,4 @@
-<UserControl x:Class="SmartLanche.Presentation.Views.Payments.DevedoresView"
+<UserControl x:Class="SmartLanche.Presentation.Views.Payments.DebtorsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -14,11 +14,11 @@
 
         <!-- Header -->
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,20">
-            <TextBlock Text="Relatório de Inadimplência"
+            <TextBlock Text="Relatório de Devedores"
                        FontSize="22"
                        FontWeight="Bold"
                        VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding TotalDevedoresCount, StringFormat=' ({0} devedores)'}"
+            <TextBlock Text="{Binding TotalDebtorsCount, StringFormat=' ({0} devedores)'}"
                        FontSize="16"
                        Foreground="Red"
                        FontWeight="Bold"
@@ -35,10 +35,10 @@
                 Padding="15"
                 Margin="0,0,0,15">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Total em Aberto: "
+                <TextBlock Text="Total Pendente: "
                            FontSize="14"
                            FontWeight="SemiBold"/>
-                <TextBlock Text="{Binding TotalDevedorFormatted}"
+                <TextBlock Text="{Binding TotalDebtFormatted}"
                            FontSize="18"
                            FontWeight="Bold"
                            Foreground="Red"
@@ -48,7 +48,7 @@
 
         <!-- Grid -->
         <DataGrid Grid.Row="2"
-                  ItemsSource="{Binding Items}"
+                  ItemsSource="{Binding Debtors}"
                   AutoGenerateColumns="False"
                   CanUserAddRows="False"
                   CanUserDeleteRows="False"
@@ -74,8 +74,8 @@
                 <DataGridTextColumn Header="Última Pendência"
                                     Binding="{Binding LastPendingDate, StringFormat='dd/MM/yyyy'}"
                                     Width="120"/>
-                <DataGridTextColumn Header="Saldo Devedor"
-                                    Binding="{Binding DebtBalance, StringFormat='C2', ConverterCulture='pt-BR'}"
+                <DataGridTextColumn Header="Saldo Pendente"
+                                    Binding="{Binding DebtBalance, StringFormat='C2'}"
                                     Width="120">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock">
@@ -90,12 +90,12 @@
 
         <!-- Empty state -->
         <TextBlock Grid.Row="2"
-                   Text="Nenhum cliente com pendências em aberto."
+                   Text="Nenhum cliente com saldo pendente."
                    VerticalAlignment="Center"
                    HorizontalAlignment="Center"
                    Foreground="Gray"
                    FontSize="16"
                    FontStyle="Italic"
-                   Visibility="{Binding Devedores.Count, Converter={StaticResource CountToVisibilityConverter}}"/>
+                   Visibility="{Binding Debtors.Count, Converter={StaticResource CountToVisibilityConverter}}"/>
     </Grid>
 </UserControl>

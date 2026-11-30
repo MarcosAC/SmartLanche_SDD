@@ -67,7 +67,7 @@ public class OrderServiceTests : IDisposable
 
         Assert.True(result.Id > 0);
         Assert.Null(result.CustomerId);
-        Assert.Equal(OrderStatus.Aberto, result.Status);
+        Assert.Equal(OrderStatus.Open, result.Status);
         Assert.Equal(0m, result.TotalAmount);
         Assert.Empty(result.Items);
     }
@@ -82,7 +82,7 @@ public class OrderServiceTests : IDisposable
         Assert.True(result.Id > 0);
         Assert.Equal(customer.Id, result.CustomerId);
         Assert.Equal(customer.Name, result.CustomerName);
-        Assert.Equal(OrderStatus.Aberto, result.Status);
+        Assert.Equal(OrderStatus.Open, result.Status);
         Assert.Equal(0m, result.TotalAmount);
     }
 
@@ -116,7 +116,7 @@ public class OrderServiceTests : IDisposable
                 Quantity = 2
             });
 
-        Assert.Equal(OrderStatus.Aberto, result.Status);
+        Assert.Equal(OrderStatus.Open, result.Status);
         Assert.Equal(51.00m, result.TotalAmount);
         Assert.Single(result.Items);
         Assert.Equal(product.Id, result.Items[0].ProductId);
@@ -410,7 +410,7 @@ public class OrderServiceTests : IDisposable
 
         var result = await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
 
-        Assert.Equal(OrderStatus.Finalizado, result.Status);
+        Assert.Equal(OrderStatus.Completed, result.Status);
         Assert.Equal(40.00m, result.TotalAmount);
     }
 
@@ -464,7 +464,7 @@ public class OrderServiceTests : IDisposable
 
         var result = await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
 
-        Assert.Equal(OrderStatus.Cancelado, result.Status);
+        Assert.Equal(OrderStatus.Cancelled, result.Status);
     }
 
     [Fact]
@@ -507,8 +507,8 @@ public class OrderServiceTests : IDisposable
         await AdvanceOrderToReadyAsync(openOrder.Id);
         await _service.CloseAsync(new CloseOrderRequest { OrderId = openOrder.Id });
 
-        var openOrders = await _service.GetAllAsync(new OrderFilterRequest { Status = (int)OrderStatus.EmPreparacao });
-        var closedOrders = await _service.GetAllAsync(new OrderFilterRequest { Status = (int)OrderStatus.Finalizado });
+        var openOrders = await _service.GetAllAsync(new OrderFilterRequest { Status = (int)OrderStatus.InPreparation });
+        var closedOrders = await _service.GetAllAsync(new OrderFilterRequest { Status = (int)OrderStatus.Completed });
 
         Assert.Empty(openOrders);
         Assert.Single(closedOrders);
@@ -1032,7 +1032,7 @@ public class OrderServiceTests : IDisposable
 
             if (excludeCancelled)
             {
-                query = query.Where(o => o.Status != OrderStatus.Cancelado);
+                query = query.Where(o => o.Status != OrderStatus.Cancelled);
             }
 
             // Apply sorting
@@ -1103,7 +1103,7 @@ public class OrderServiceTests : IDisposable
 
         public Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
         {
-            var query = _orders.Where(o => o.Status == OrderStatus.EmPreparacao);
+            var query = _orders.Where(o => o.Status == OrderStatus.InPreparation);
 
             if (customerId.HasValue)
                 query = query.Where(o => o.CustomerId == customerId.Value);
@@ -1118,7 +1118,7 @@ public class OrderServiceTests : IDisposable
 
         public Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.EmPreparacao));
+            return Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.InPreparation));
         }
 
         public Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)
@@ -1161,22 +1161,24 @@ public class OrderServiceTests : IDisposable
 
         public Task<ProcessPaymentResult> ProcessPaymentAsync(ProcessPaymentRequest request, CancellationToken cancellationToken = default)
         {
-            var payment = new PaymentDto(
-                _nextId++,
-                request.OrderId,
-                "Cliente Teste", // CustomerName
-                request.PaymentMethod,
-                request.AmountPaid,
-                request.PaymentMethod == FormaPagamento.Dinheiro ? request.AmountPaid - 10m : 0m,
-                request.Installments,
-                request.Installments > 0 ? request.AmountPaid / request.Installments : 0m,
-                DateTime.Now,
-                request.Notes,
-                false,
-                null,
-                null); // ReversalReason
+            var payment = new PaymentDto
+            {
+                Id = _nextId++,
+                OrderId = request.OrderId,
+                CustomerName = "Cliente Teste",
+                PaymentMethod = request.PaymentMethod,
+                AmountPaid = request.AmountPaid,
+                Change = request.PaymentMethod == PaymentMethod.Cash ? request.AmountPaid - 10m : 0m,
+                Installments = request.Installments,
+                InstallmentAmount = request.Installments > 0 ? request.AmountPaid / request.Installments : 0m,
+                DateTime = DateTime.Now,
+                Notes = request.Notes,
+                IsReversed = false,
+                ReversedAt = null,
+                ReversalReason = null
+            };
             _payments.Add(payment);
-            return Task.FromResult(new ProcessPaymentResult(true, payment, null));
+            return Task.FromResult(new ProcessPaymentResult { Success = true, Payment = payment, ErrorMessage = null });
         }
 
         public Task<PaymentDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
@@ -1188,8 +1190,8 @@ public class OrderServiceTests : IDisposable
         public Task<IReadOnlyList<PaymentDto>> GetAllAsync(PaymentFilterRequest? filter = null, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<PaymentDto>>(_payments.ToList());
 
-        public Task<ProcessPaymentResult> EstornarPaymentAsync(int paymentId, string motivo, CancellationToken cancellationToken = default)
-            => Task.FromResult(new ProcessPaymentResult(true, null, "Not implemented"));
+        public Task<ProcessPaymentResult> ReversePaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
+            => Task.FromResult(new ProcessPaymentResult { Success = true, Payment = null, ErrorMessage = "Not implemented" });
     }
 
     private class FakePendingPaymentService : IPendingPaymentService
@@ -1198,7 +1200,7 @@ public class OrderServiceTests : IDisposable
         private int _nextId = 1;
 
         public Task<RegisterPendingPaymentResult> RegisterPaymentAsync(RegisterPendingPaymentRequest request, CancellationToken cancellationToken = default)
-            => Task.FromResult(new RegisterPendingPaymentResult(true, null, "Not implemented"));
+            => Task.FromResult(new RegisterPendingPaymentResult { Success = true, PendingPayment = null, ErrorMessage = "Not implemented" });
 
         public Task<PendingPaymentDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
             => Task.FromResult<PendingPaymentDto?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
@@ -1212,7 +1214,7 @@ public class OrderServiceTests : IDisposable
         public Task<IReadOnlyList<PendingPaymentDto>> GetAllAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<PendingPaymentDto>>(_pendingPayments.ToList());
 
-        public Task<IReadOnlyList<PendingPaymentDto>> GetByStatusAsync(StatusPagamentoPendente status, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<PendingPaymentDto>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<PendingPaymentDto>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
 
         public Task<IReadOnlyList<PendingPaymentHistoryDto>> GetHistoryAsync(int pendingPaymentId, CancellationToken cancellationToken = default)
@@ -1220,47 +1222,51 @@ public class OrderServiceTests : IDisposable
 
         public Task<PendingPaymentDto> CreateForOrderAsync(int orderId, int customerId, decimal valor, string? observacoes, CancellationToken cancellationToken = default)
         {
-            var pending = new PendingPaymentDto(
-                _nextId++,
-                customerId,
-                "Test Customer",
-                orderId,
-                valor,
-                0m,
-                valor,
-                DateTime.Now,
-                StatusPagamentoPendente.NaoPago,
-                null,
-                observacoes,
-                Array.Empty<PendingPaymentHistoryDto>());
+            var pending = new PendingPaymentDto
+            {
+                Id = _nextId++,
+                CustomerId = customerId,
+                CustomerName = "Test Customer",
+                OrderId = orderId,
+                OriginalAmount = valor,
+                AmountPaid = 0m,
+                PendingBalance = valor,
+                DateTime = DateTime.Now,
+                PaymentStatus = PaymentStatus.Unpaid,
+                PaymentDate = null,
+                Notes = observacoes,
+                History = Array.Empty<PendingPaymentHistoryDto>()
+            };
             _pendingPayments.Add(pending);
             return Task.FromResult(pending);
         }
 
         // Pending-orders specific
-        public Task<decimal> GetSaldoDevedorAsync(int customerId, CancellationToken cancellationToken = default)
+        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
         {
             var saldo = _pendingPayments
-                .Where(p => p.CustomerId == customerId && p.PaymentStatus == StatusPagamentoPendente.NaoPago)
+                .Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid)
                 .Sum(p => p.PendingBalance);
             return Task.FromResult(saldo);
         }
 
-        public Task<IReadOnlyList<DevedorDto>> GetDevedoresAsync(CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
         {
             var devedores = _pendingPayments
-                .Where(p => p.PaymentStatus == StatusPagamentoPendente.NaoPago)
+                .Where(p => p.PaymentStatus == PaymentStatus.Unpaid)
                 .GroupBy(p => p.CustomerId)
-                .Select(g => new DevedorDto(
-                    g.Key,
-                    "Test Customer",
-                    "123456789",
-                    g.Sum(p => p.PendingBalance),
-                    g.Count(),
-                    g.Max(p => p.DateTime)))
+                .Select(g => new DebtorDto
+                {
+                    CustomerId = g.Key,
+                    CustomerName = "Test Customer",
+                    CustomerPhone = "123456789",
+                    DebtBalance = g.Sum(p => p.PendingBalance),
+                    PendingCount = g.Count(),
+                    LastPendingDate = g.Max(p => p.DateTime)
+                })
                 .OrderByDescending(d => d.DebtBalance)
                 .ToList();
-            return Task.FromResult<IReadOnlyList<DevedorDto>>(devedores);
+            return Task.FromResult<IReadOnlyList<DebtorDto>>(devedores);
         }
     }
 
@@ -1281,54 +1287,54 @@ public class OrderServiceTests : IDisposable
             throw new NotImplementedException();
         }
 
-        public Task<InventoryMovementDto> RegistrarEntradaAsync(RegistrarEntradaRequest request, CancellationToken cancellationToken = default)
+        public Task<InventoryMovementDto> RegisterEntryAsync(RegisterEntryRequest request, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<InventoryMovementDto> RegistrarSaidaAsync(RegistrarSaidaRequest request, CancellationToken cancellationToken = default)
+        public Task<InventoryMovementDto> RegisterExitAsync(RegisterExitRequest request, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<IReadOnlyList<InventoryItemDto>> GetItensBaixosAsync(CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<InventoryItemDto>> GetLowStockItemsAsync(CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<IReadOnlyList<InventoryItemDto>> GetItensZeradosAsync(CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<InventoryItemDto>> GetOutOfStockItemsAsync(CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<decimal> GetValorTotalEstoqueAsync(CancellationToken cancellationToken = default)
+        public Task<decimal> GetTotalInventoryValueAsync(CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task BaixaAutomaticaPedidoAsync(int orderId, IReadOnlyList<OrderItem> orderItems, CancellationToken cancellationToken = default)
+        public Task AutomaticOrderDeductionAsync(int orderId, IReadOnlyList<OrderItem> orderItems, CancellationToken cancellationToken = default)
         {
             // Track that it was called
-            BaixaAutomaticaCalled = true;
-            LastBaixaOrderId = orderId;
+            AutomaticDeductionCalled = true;
+            LastAutomaticDeductionOrderId = orderId;
             LastOrderItems = orderItems;
             return Task.CompletedTask;
         }
 
         public IReadOnlyList<OrderItem>? LastOrderItems { get; private set; }
 
-        public Task EstornarBaixaPedidoAsync(int orderId, CancellationToken cancellationToken = default)
+        public Task RevertOrderDeductionAsync(int orderId, CancellationToken cancellationToken = default)
         {
             // Track that it was called
-            EstornoBaixaCalled = true;
-            LastEstornoOrderId = orderId;
+            RevertDeductionCalled = true;
+            LastRevertDeductionOrderId = orderId;
             return Task.CompletedTask;
         }
 
-        public bool BaixaAutomaticaCalled { get; private set; }
-        public int LastBaixaOrderId { get; private set; }
-        public bool EstornoBaixaCalled { get; private set; }
-        public int LastEstornoOrderId { get; private set; }
+        public bool AutomaticDeductionCalled { get; private set; }
+        public int LastAutomaticDeductionOrderId { get; private set; }
+        public bool RevertDeductionCalled { get; private set; }
+        public int LastRevertDeductionOrderId { get; private set; }
     }
 
     private sealed class FakePromotionService : IPromotionService
@@ -1415,8 +1421,8 @@ public class OrderServiceTests : IDisposable
         public Task<IReadOnlyList<PendingPayment>> GetAllAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.ToList());
 
-        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(StatusPagamentoPendente status, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.StatusPagamento == status).ToList());
+        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
 
         public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
         {
@@ -1433,29 +1439,31 @@ public class OrderServiceTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task<decimal> GetSaldoDevedorAsync(int customerId, CancellationToken cancellationToken = default)
+        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
         {
             var saldo = _pendingPayments
-                .Where(p => p.CustomerId == customerId && p.StatusPagamento == StatusPagamentoPendente.NaoPago)
-                .Sum(p => p.ValorOriginal - p.ValorPago);
+                .Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid)
+                .Sum(p => p.OriginalAmount - p.AmountPaid);
             return Task.FromResult(saldo);
         }
 
-        public Task<IReadOnlyList<DevedorDto>> GetDevedoresAsync(CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
         {
             var devedores = _pendingPayments
-                .Where(p => p.StatusPagamento == StatusPagamentoPendente.NaoPago)
+                .Where(p => p.PaymentStatus == PaymentStatus.Unpaid)
                 .GroupBy(p => p.CustomerId)
-                .Select(g => new DevedorDto(
-                    g.Key,
-                    "Test Customer",
-                    "123456789",
-                    g.Sum(p => p.ValorOriginal - p.ValorPago),
-                    g.Count(),
-                    g.Max(p => p.DataHora)))
+                .Select(g => new DebtorDto
+                {
+                    CustomerId = g.Key,
+                    CustomerName = "Test Customer",
+                    CustomerPhone = "123456789",
+                    DebtBalance = g.Sum(p => p.OriginalAmount - p.AmountPaid),
+                    PendingCount = g.Count(),
+                    LastPendingDate = g.Max(p => p.DateTime)
+                })
                 .OrderByDescending(d => d.DebtBalance)
                 .ToList();
-            return Task.FromResult<IReadOnlyList<DevedorDto>>(devedores);
+            return Task.FromResult<IReadOnlyList<DebtorDto>>(devedores);
         }
     }
 }

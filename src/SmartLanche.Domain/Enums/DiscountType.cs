@@ -4,9 +4,9 @@ namespace SmartLanche.Domain.Enums;
 
 public enum DiscountType
 {
-    [Description("Percentual")]
+    [Description("Percentage")]
     Percentage = 1,
 
-    [Description("Valor Fixo")]
+    [Description("Fixed Amount")]
     FixedAmount = 2
 }

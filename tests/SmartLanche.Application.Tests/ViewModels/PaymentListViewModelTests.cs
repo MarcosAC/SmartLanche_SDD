@@ -30,13 +30,35 @@ public class PaymentListViewModelTests
     [Fact]
     public async Task LoadAsync_LoadsPayments()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-1), "Teste", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-1),
+            Notes = "Teste",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Cartão", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Cartão",
+            IsReversed = false
+        });
 
         await _viewModel.LoadAsync();
 
@@ -44,33 +66,77 @@ public class PaymentListViewModelTests
     }
 
     [Fact]
-    public async Task LoadAsync_WithFormaPagamentoFilter_ReturnsFiltered()
+    public async Task LoadAsync_WithPaymentMethodFilter_ReturnsFiltered()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-1), "Teste", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-1),
+            Notes = "Teste",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Cartão", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Cartão",
+            IsReversed = false
+        });
 
-        _viewModel.SelectedFormaPagamento = FormaPagamento.Dinheiro;
+        _viewModel.SelectedPaymentMethod = PaymentMethod.Cash;
         await _viewModel.LoadAsync();
 
         Assert.Single(_viewModel.Items);
-        Assert.Equal(FormaPagamento.Dinheiro, _viewModel.Items[0].PaymentMethod);
+        Assert.Equal(PaymentMethod.Cash, _viewModel.Items[0].PaymentMethod);
     }
 
     [Fact]
     public async Task LoadAsync_WithStartDateFilter_ReturnsFiltered()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-5), "Antigo", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-5),
+            Notes = "Antigo",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Hoje", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Hoje",
+            IsReversed = false
+        });
 
         _viewModel.DateFrom = DateTime.Today.AddDays(-1);
         await _viewModel.LoadAsync();
@@ -82,13 +148,35 @@ public class PaymentListViewModelTests
     [Fact]
     public async Task LoadAsync_WithEndDateFilter_ReturnsFiltered()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-5), "Antigo", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-5),
+            Notes = "Antigo",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Hoje", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Hoje",
+            IsReversed = false
+        });
 
         _viewModel.DateTo = DateTime.Today.AddDays(-2);
         await _viewModel.LoadAsync();
@@ -100,17 +188,50 @@ public class PaymentListViewModelTests
     [Fact]
     public async Task SearchText_FiltersPaymentsByNotes()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-1), "Cliente João", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-1),
+            Notes = "Cliente João",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Cliente Maria", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Cliente Maria",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            3, 102, "Cliente Teste 3", FormaPagamento.Pix, 30m, 0m, 1, 30m,
-            DateTime.Today, "Venda rápida", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 3,
+            OrderId = 102,
+            CustomerName = "Cliente Teste 3",
+            PaymentMethod = PaymentMethod.Pix,
+            AmountPaid = 30m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 30m,
+            DateTime = DateTime.Today,
+            Notes = "Venda rápida",
+            IsReversed = false
+        });
 
         await _viewModel.LoadAsync();
 
@@ -124,13 +245,35 @@ public class PaymentListViewModelTests
     [Fact]
     public async Task SearchText_FiltersPaymentsByOrderId()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-1), "Teste", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-1),
+            Notes = "Teste",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Teste", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Teste",
+            IsReversed = false
+        });
 
         await _viewModel.LoadAsync();
 
@@ -144,13 +287,35 @@ public class PaymentListViewModelTests
     [Fact]
     public async Task TotalRecebido_CalculatesSumOfValorPago()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-1), "Teste", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-1),
+            Notes = "Teste",
+            IsReversed = false
+        });
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Teste", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Teste",
+            IsReversed = false
+        });
 
         await _viewModel.LoadAsync();
 
@@ -160,9 +325,20 @@ public class PaymentListViewModelTests
     [Fact]
     public async Task SelectedItem_PropertyChanged_Notifies()
     {
-        var payment = new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-1), "Teste", false, null, null);
+        var payment = new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-1),
+            Notes = "Teste",
+            IsReversed = false
+        };
 
         bool notified = false;
         _viewModel.PropertyChanged += (sender, e) =>
@@ -186,16 +362,38 @@ public class PaymentListViewModelTests
     [Fact]
     public async Task RefreshCommand_ReloadsData()
     {
-        _paymentService.AddPayment(new PaymentDto(
-            1, 100, "Cliente Teste", FormaPagamento.Dinheiro, 50m, 0m, 1, 50m,
-            DateTime.Today.AddDays(-1), "Teste", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 1,
+            OrderId = 100,
+            CustomerName = "Cliente Teste",
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m,
+            Change = 0m,
+            Installments = 1,
+            InstallmentAmount = 50m,
+            DateTime = DateTime.Today.AddDays(-1),
+            Notes = "Teste",
+            IsReversed = false
+        });
 
         await _viewModel.LoadAsync();
         Assert.Single(_viewModel.Items);
 
-        _paymentService.AddPayment(new PaymentDto(
-            2, 101, "Cliente Teste 2", FormaPagamento.Cartao, 75m, 0m, 2, 37.5m,
-            DateTime.Today, "Novo", false, null, null));
+        _paymentService.AddPayment(new PaymentDto
+        {
+            Id = 2,
+            OrderId = 101,
+            CustomerName = "Cliente Teste 2",
+            PaymentMethod = PaymentMethod.CreditCard,
+            AmountPaid = 75m,
+            Change = 0m,
+            Installments = 2,
+            InstallmentAmount = 37.5m,
+            DateTime = DateTime.Today,
+            Notes = "Novo",
+            IsReversed = false
+        });
 
         _viewModel.RefreshCommand.Execute(null);
         await Task.Delay(100); // Allow async to complete
@@ -210,7 +408,22 @@ public class PaymentListViewModelTests
 
         public void AddPayment(PaymentDto payment)
         {
-            var newPayment = payment with { Id = _nextId++ };
+            var newPayment = new PaymentDto
+            {
+                Id = _nextId++,
+                OrderId = payment.OrderId,
+                CustomerName = payment.CustomerName,
+                PaymentMethod = payment.PaymentMethod,
+                AmountPaid = payment.AmountPaid,
+                Change = payment.Change,
+                Installments = payment.Installments,
+                InstallmentAmount = payment.InstallmentAmount,
+                DateTime = payment.DateTime,
+                Notes = payment.Notes,
+                IsReversed = payment.IsReversed,
+                ReversedAt = payment.ReversedAt,
+                ReversalReason = payment.ReversalReason
+            };
             _payments.Add(newPayment);
         }
 
@@ -257,15 +470,14 @@ public class PaymentListViewModelTests
             return Task.FromResult<IReadOnlyList<PaymentDto>>(query.OrderByDescending(p => p.DateTime).ToList());
         }
 
-        public Task<ProcessPaymentResult> EstornarPaymentAsync(int paymentId, string motivo, CancellationToken cancellationToken = default)
+        public Task<ProcessPaymentResult> ReversePaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
         {
             var payment = _payments.FirstOrDefault(p => p.Id == paymentId);
             if (payment != null)
             {
-                // Since PaymentDto is a record, we can't modify it. We'll just return success.
-                return Task.FromResult(new ProcessPaymentResult(true, payment, null));
+                return Task.FromResult(new ProcessPaymentResult { Success = true, Payment = payment, ErrorMessage = null });
             }
-            return Task.FromResult(new ProcessPaymentResult(false, null, "Pagamento não encontrado."));
+            return Task.FromResult(new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Pagamento não encontrado." });
         }
     }
 

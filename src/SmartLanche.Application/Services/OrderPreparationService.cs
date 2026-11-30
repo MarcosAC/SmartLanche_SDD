@@ -24,7 +24,7 @@ public class OrderPreparationService : IOrderPreparationService
     public async Task<IReadOnlyList<OrderPreparationDto>> GetPreparingOrdersAsync(CancellationToken cancellationToken = default)
     {
         var orders = await _orderRepository.GetAllAsync(
-            status: (int)OrderStatus.EmPreparacao,
+            status: (int)OrderStatus.InPreparation,
             cancellationToken: cancellationToken);
 
         return orders.Select(MapToPreparationDto).ToList();
@@ -75,7 +75,7 @@ public class OrderPreparationService : IOrderPreparationService
             return null;
         }
 
-        if (order.Status != OrderStatus.Aberto)
+        if (order.Status != OrderStatus.Open)
         {
             return null;
         }
@@ -97,18 +97,20 @@ public class OrderPreparationService : IOrderPreparationService
 
         var itemsSummary = string.Join(", ",
             order.OrderItems
-                .GroupBy(i => i.Product?.Name ?? "Produto")
+                .GroupBy(i => i.Product?.Name ?? "Product")
                 .Select(g => $"{g.Sum(i => i.Quantity)}x {g.Key}"));
 
-        return new OrderPreparationDto(
-            order.Id,
-            order.OrderDate,
-            order.PreparationStartedAt,
-            elapsedTime,
-            order.Customer?.Name,
-            order.TotalAmount,
-            itemsSummary,
-            order.Status);
+        return new OrderPreparationDto
+        {
+            Id = order.Id,
+            OrderDate = order.OrderDate,
+            PreparationStartedAt = order.PreparationStartedAt,
+            ElapsedTime = elapsedTime,
+            CustomerName = order.Customer?.Name,
+            TotalAmount = order.TotalAmount,
+            ItemsSummary = itemsSummary,
+            Status = order.Status
+        };
     }
 
     private static OrderDto MapToDto(Order order)

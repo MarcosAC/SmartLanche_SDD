@@ -14,17 +14,19 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
 
     private StockStatus? _filterStatus;
     private InventoryMovementType? _filterType;
-    private InventoryMovementFilter _filter = new(
-        ItemId: null,
-        FromDate: DateTime.Today.AddDays(-30),
-        ToDate: DateTime.Today,
-        Tipo: null,
-        Motivo: null,
-        OrderId: null,
-        ComboId: null,
-        SearchTerm: null,
-        Page: 1,
-        PageSize: 50);
+    private InventoryMovementFilter _filter = new()
+        {
+            ItemId = null,
+            FromDate = DateTime.Today.AddDays(-30),
+            ToDate = DateTime.Today,
+            Type = null,
+            Reason = null,
+            OrderId = null,
+            ComboId = null,
+            SearchTerm = null,
+            Page = 1,
+            PageSize = 50
+        };
     private InventoryMovementSummaryDto? _summary;
     private string _statusText = string.Empty;
 
@@ -51,7 +53,7 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
         {
             if (SetProperty(ref _filterType, value))
             {
-                Filter = Filter with { Tipo = value };
+                Filter.Type = value;
                 _ = LoadAsync();
             }
         }
@@ -93,8 +95,8 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
             Filter.ItemId,
             Filter.FromDate,
             Filter.ToDate,
-            Filter.Tipo,
-            Filter.Motivo,
+            Filter.Type,
+            Filter.Reason,
             Filter.OrderId,
             Filter.ComboId,
             Filter.SearchTerm,
@@ -111,7 +113,7 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
 
         var term = searchTerm.ToLowerInvariant();
         return items.Where(m =>
-            (m.ItemNome?.ToLowerInvariant().Contains(term) ?? false) ||
+            (m.ItemName?.ToLowerInvariant().Contains(term) ?? false) ||
             (m.Notes?.ToLowerInvariant().Contains(term) ?? false) ||
             (m.ReferenceId?.ToLowerInvariant().Contains(term) ?? false) ||
             (m.Type.ToString().ToLowerInvariant().Contains(term)) ||
@@ -140,17 +142,19 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
 
     private void OnClearFilters(object? _)
     {
-        Filter = new InventoryMovementFilter(
-            ItemId: null,
-            FromDate: DateTime.Today.AddDays(-30),
-            ToDate: DateTime.Today,
-            Tipo: null,
-            Motivo: null,
-            OrderId: null,
-            ComboId: null,
-            SearchTerm: null,
-            Page: 1,
-            PageSize: 50);
+        Filter = new InventoryMovementFilter
+        {
+            ItemId = null,
+            FromDate = DateTime.Today.AddDays(-30),
+            ToDate = DateTime.Today,
+            Type = null,
+            Reason = null,
+            OrderId = null,
+            ComboId = null,
+            SearchTerm = null,
+            Page = 1,
+            PageSize = 50
+        };
 
         FilterType = null;
         SearchText = string.Empty;

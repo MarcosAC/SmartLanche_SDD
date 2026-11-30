@@ -125,14 +125,14 @@
                     </TextBox>
                 </StackPanel>
 
-                <!-- Forma de Pagamento -->
+                <!-- Payment Method -->
                 <StackPanel Grid.Row="0"
                             Grid.Column="1"
                             Margin="0,0,16,0">
                     <TextBlock Text="Forma de Pagamento"
                                Style="{StaticResource FormLabelStyle}"/>
                     <controls:StatusFilterComboBox Width="180"
-                                                   EnumType="{x:Type domainEnums:FormaPagamento}"
+                                                   EnumType="{x:Type domainEnums:PaymentMethod}"
                                                    SelectedValue="{Binding SelectedFormaPagamento, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                    IncludeAllOption="True"
                                                    AllOptionText="Todas"

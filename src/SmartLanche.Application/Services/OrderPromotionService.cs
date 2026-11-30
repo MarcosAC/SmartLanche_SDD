@@ -24,12 +24,12 @@ public class OrderPromotionService : BaseService, IOrderPromotionService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
+        if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
         {
-            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser recalculados.");
+            throw new InvalidOperationException("Only open or in-preparation orders can be recalculated.");
         }
 
         var eligiblePromotions = await _promotionService.GetEligiblePromotionsAsync(orderId, DateTime.Now, cancellationToken);

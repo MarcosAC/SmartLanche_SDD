@@ -98,14 +98,16 @@ public sealed class AddStockViewModel : INotifyPropertyChanged
 
         try
         {
-            var request = new RegistrarEntradaRequest(
-                InventoryItemId,
-                Quantity,
-                0, // ValorUnitario will be taken from the inventory item
-                "Entrada manual",
-                Note);
+            var request = new RegisterEntryRequest
+            {
+                InventoryItemId = InventoryItemId,
+                Quantity = Quantity,
+                UnitPrice = 0, // ValorUnitario será obtido do item do estoque
+                Supplier = "Entrada manual",
+                Notes = Note
+            };
 
-            await _inventoryService.RegistrarEntradaAsync(request);
+            await _inventoryService.RegisterEntryAsync(request);
             _toastService.ShowSuccess("Entrada de estoque registrada com sucesso");
             RequestClose?.Invoke();
         }

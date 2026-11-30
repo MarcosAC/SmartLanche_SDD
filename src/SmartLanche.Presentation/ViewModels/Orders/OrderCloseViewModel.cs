@@ -21,7 +21,7 @@ public sealed class OrderCloseViewModel : INotifyPropertyChanged
     private bool _isLoading;
     private string? _errorMessage;
 
-    private FormaPagamento? _selectedPaymentMethod;
+    private PaymentMethod? _selectedPaymentMethod;
     private decimal? _amountPaid = 0m;
     private int? _installments;
     private string? _paymentNotes;
@@ -69,7 +69,7 @@ public sealed class OrderCloseViewModel : INotifyPropertyChanged
     }
 
     // Payment properties
-    public FormaPagamento? SelectedPaymentMethod
+    public PaymentMethod? SelectedPaymentMethod
     {
         get => _selectedPaymentMethod;
         set
@@ -182,13 +182,13 @@ public sealed class OrderCloseViewModel : INotifyPropertyChanged
 
     public bool ShowCustomerSearchResults => !string.IsNullOrWhiteSpace(_customerSearchText) && FilteredCustomers.Any() && SelectedCustomer is null;
 
-    public FormaPagamento[] PaymentMethods => Enum.GetValues<FormaPagamento>();
+    public PaymentMethod[] PaymentMethods => Enum.GetValues<PaymentMethod>();
 
-    public bool ShowInstallments => SelectedPaymentMethod == FormaPagamento.Cartao;
+    public bool ShowInstallments => SelectedPaymentMethod == PaymentMethod.CreditCard || SelectedPaymentMethod == PaymentMethod.DebitCard;
 
-    public bool ShowChange => SelectedPaymentMethod == FormaPagamento.Dinheiro;
+    public bool ShowChange => SelectedPaymentMethod == PaymentMethod.Cash;
 
-    public bool ShowCustomerSelection => SelectedPaymentMethod == FormaPagamento.Fiado;
+    public bool ShowCustomerSelection => SelectedPaymentMethod == PaymentMethod.OnAccount;
 
     public decimal Change
     {
@@ -209,12 +209,12 @@ public sealed class OrderCloseViewModel : INotifyPropertyChanged
     }
 
     public bool CanCloseOrder => Order is not null
-        && (Order.Status == OrderStatus.EmPreparacao || Order.Status == OrderStatus.Pronto)
+        && (Order.Status == OrderStatus.InPreparation || Order.Status == OrderStatus.Ready)
         && !IsLoading
         && HasValidPaymentInfo();
 
     public bool CanCancelOrder => Order is not null
-        && (Order.Status == OrderStatus.EmPreparacao || Order.Status == OrderStatus.Pronto)
+        && (Order.Status == OrderStatus.InPreparation || Order.Status == OrderStatus.Ready)
         && !IsLoading;
 
     public async Task InitializeAsync(int orderId)
@@ -293,10 +293,11 @@ public sealed class OrderCloseViewModel : INotifyPropertyChanged
 
         return SelectedPaymentMethod.Value switch
         {
-            FormaPagamento.Dinheiro => AmountPaid.HasValue && AmountPaid.Value >= (Order?.TotalAmount ?? 0),
-            FormaPagamento.Cartao => Installments.HasValue && Installments.Value >= 1 && Installments.Value <= 12,
-            FormaPagamento.Pix => AmountPaid.HasValue && AmountPaid.Value >= (Order?.TotalAmount ?? 0),
-            FormaPagamento.Fiado => SelectedCustomerId.HasValue,
+            PaymentMethod.Cash => AmountPaid.HasValue && AmountPaid.Value >= (Order?.TotalAmount ?? 0),
+            PaymentMethod.CreditCard => Installments.HasValue && Installments.Value >= 1 && Installments.Value <= 12,
+            PaymentMethod.DebitCard => Installments.HasValue && Installments.Value >= 1 && Installments.Value <= 12,
+            PaymentMethod.Pix => AmountPaid.HasValue && AmountPaid.Value >= (Order?.TotalAmount ?? 0),
+            PaymentMethod.OnAccount => SelectedCustomerId.HasValue,
             _ => false
         };
     }

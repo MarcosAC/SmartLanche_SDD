@@ -27,21 +27,22 @@ public abstract class BaseService
                 Subtotal = i.Subtotal,
                 ComboId = i.ComboId
             }).ToList(),
-            Payments = order.Payments.Select(p => new PaymentDto(
-                p.Id,
-                p.OrderId,
-                p.Order?.Customer?.Name,
-                p.FormaPagamento,
-                p.ValorPago,
-                p.Troco,
-                p.Parcelas,
-                p.ValorParcela,
-                p.DataHora,
-                p.Notes,
-                p.Estornado,
-                p.EstornoDataHora,
-                p.EstornoMotivo
-            )).ToList()
+            Payments = order.Payments.Select(p => new PaymentDto
+            {
+                Id = p.Id,
+                OrderId = p.OrderId,
+                CustomerName = p.Order?.Customer?.Name,
+                PaymentMethod = p.PaymentMethod,
+                AmountPaid = p.AmountPaid,
+                Change = p.Change,
+                Installments = p.Installments,
+                InstallmentAmount = p.InstallmentAmount,
+                DateTime = p.DateTime,
+                Notes = p.Notes,
+                IsReversed = p.IsReversed,
+                ReversedAt = p.ReversedAt,
+                ReversalReason = p.ReversalReason
+            }).ToList()
         };
     }
 }

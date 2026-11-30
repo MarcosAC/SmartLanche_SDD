@@ -38,7 +38,7 @@ public class OrderService : BaseService, IOrderService
         var orders = await _orderRepository.GetAllAsync(null, null, DateTime.Now.AddDays(-days), null, null, null, true, false, cancellationToken);
 
         var productSales = orders
-            .Where(o => o.Status == OrderStatus.Finalizado)
+            .Where(o => o.Status == OrderStatus.Completed)
             .SelectMany(o => o.OrderItems)
             .GroupBy(i => i.Product.Name)
             .Select(g => new ProductSalesDto
@@ -84,12 +84,12 @@ public class OrderService : BaseService, IOrderService
 
             if (customer is null)
             {
-                throw new InvalidOperationException("O cliente informado não existe.");
+                throw new InvalidOperationException("The specified customer does not exist.");
             }
 
             if (!customer.IsActive)
             {
-                throw new InvalidOperationException("Cliente inativo não pode fazer pedidos.");
+                throw new InvalidOperationException("Inactive customer cannot place orders.");
             }
         }
 
@@ -97,7 +97,7 @@ public class OrderService : BaseService, IOrderService
         {
             CustomerId = request.CustomerId,
             OrderDate = DateTime.Now,
-            Status = OrderStatus.Aberto,
+            Status = OrderStatus.Open,
             TotalAmount = 0,
             Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
         };
@@ -113,29 +113,29 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
+        if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
         {
-            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
+            throw new InvalidOperationException("Only open or in-preparation orders can be modified.");
         }
 
         var product = await _productRepository.GetByIdAsync(request.ProductId, cancellationToken);
 
         if (product is null)
         {
-            throw new InvalidOperationException("O produto informado não existe.");
+            throw new InvalidOperationException("The specified product does not exist.");
         }
 
         if (!product.IsActive)
         {
-            throw new InvalidOperationException("Não é permitido adicionar produto inativo ao pedido.");
+            throw new InvalidOperationException("Cannot add inactive product to order.");
         }
 
         if (request.Quantity <= 0)
         {
-            throw new ArgumentException("A quantidade deve ser maior que zero.", nameof(request.Quantity));
+            throw new ArgumentException("Quantity must be greater than zero.", nameof(request.Quantity));
         }
 
         // Merge with existing item if same product (and same combo, if applicable)
@@ -175,19 +175,19 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
+        if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
         {
-            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
+            throw new InvalidOperationException("Only open or in-preparation orders can be modified.");
         }
 
         var item = order.OrderItems.FirstOrDefault(i => i.Id == orderItemId);
 
         if (item is null)
         {
-            throw new InvalidOperationException("Item não encontrado no pedido.");
+            throw new InvalidOperationException("Item not found in order.");
         }
 
         order.OrderItems.Remove(item);
@@ -204,24 +204,24 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
+        if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
         {
-            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
+            throw new InvalidOperationException("Only open or in-preparation orders can be modified.");
         }
 
         var item = order.OrderItems.FirstOrDefault(i => i.Id == request.OrderItemId);
 
         if (item is null)
         {
-            throw new InvalidOperationException("Item não encontrado no pedido.");
+            throw new InvalidOperationException("Item not found in order.");
         }
 
         if (request.Quantity <= 0)
         {
-            throw new ArgumentException("A quantidade deve ser maior que zero.", nameof(request.Quantity));
+            throw new ArgumentException("Quantity must be greater than zero.", nameof(request.Quantity));
         }
 
         item.Quantity = request.Quantity;
@@ -240,36 +240,38 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
         // Allow closing both EmPreparacao and Pronto orders when payment is provided
         var hasPaymentInfo = request.PaymentMethod.HasValue;
         var validStatusForClose = hasPaymentInfo
-            ? (order.Status == OrderStatus.EmPreparacao || order.Status == OrderStatus.Pronto)
-            : order.Status == OrderStatus.Pronto;
+            ? (order.Status == OrderStatus.InPreparation || order.Status == OrderStatus.Ready)
+            : order.Status == OrderStatus.Ready;
 
         if (!validStatusForClose)
         {
             throw new InvalidOperationException(hasPaymentInfo
-                ? "Apenas pedidos em preparação ou prontos podem ser fechados com pagamento."
-                : "Apenas pedidos prontos podem ser finalizados.");
+                ? "Only orders in preparation or ready can be closed with payment."
+                : "Only ready orders can be finalized.");
         }
 
         if (!order.OrderItems.Any())
         {
-            throw new InvalidOperationException("Pedido não pode ser fechado sem itens.");
+            throw new InvalidOperationException("Order cannot be closed without items.");
         }
 
         // Process payment if payment info is provided
         if (hasPaymentInfo)
         {
-            var paymentRequest = new ProcessPaymentRequest(
-                request.OrderId,
-                request.PaymentMethod.Value,
-                request.AmountPaid ?? 0,
-                request.Installments ?? 1,
-                request.Notes);
+            var paymentRequest = new ProcessPaymentRequest
+            {
+                OrderId = request.OrderId,
+                PaymentMethod = request.PaymentMethod.Value,
+                AmountPaid = request.AmountPaid ?? 0,
+                Installments = request.Installments ?? 1,
+                Notes = request.Notes
+            };
 
             var paymentResult = await _paymentService.ProcessPaymentAsync(paymentRequest, cancellationToken);
 
@@ -279,23 +281,23 @@ public class OrderService : BaseService, IOrderService
             }
 
             // If payment is Fiado, validate credit limit before closing
-            if (request.PaymentMethod == FormaPagamento.Fiado && request.CustomerId.HasValue)
+            if (request.PaymentMethod == PaymentMethod.OnAccount && request.CustomerId.HasValue)
             {
                 var customer = await _customerRepository.GetByIdAsync(request.CustomerId.Value, cancellationToken);
                 if (customer is not null)
                 {
-                    var saldoDevedor = await _pendingPaymentService.GetSaldoDevedorAsync(request.CustomerId.Value, cancellationToken);
+                    var saldoDevedor = await _pendingPaymentService.GetOutstandingBalanceAsync(request.CustomerId.Value, cancellationToken);
                     var novoSaldo = saldoDevedor + order.TotalAmount;
 
                     if (customer.CreditLimit > 0 && novoSaldo > customer.CreditLimit)
                     {
                         throw new InvalidOperationException(
-                            $"Limite de crédito excedido. Saldo devedor atual: R$ {saldoDevedor:N2}, Novo pedido: R$ {order.TotalAmount:N2}, Limite: R$ {customer.CreditLimit:N2}.");
+                            $"Credit limit exceeded. Current balance: {saldoDevedor:N2}, New order: {order.TotalAmount:N2}, Limit: {customer.CreditLimit:N2}.");
                     }
 
                     if (!customer.IsActive)
                     {
-                        throw new InvalidOperationException("Cliente inativo não pode fazer pedidos fiados.");
+                        throw new InvalidOperationException("Inactive customer cannot place orders on account.");
                     }
                 }
             }
@@ -306,10 +308,10 @@ public class OrderService : BaseService, IOrderService
         await _orderRepository.UpdateAsync(order, cancellationToken);
 
         // Trigger automatic stock deduction
-        await _inventoryService.BaixaAutomaticaPedidoAsync(order.Id, order.OrderItems.ToList(), cancellationToken);
+        await _inventoryService.AutomaticOrderDeductionAsync(order.Id, order.OrderItems.ToList(), cancellationToken);
 
         // If payment is Fiado, create a pending payment
-        if (hasPaymentInfo && request.PaymentMethod == FormaPagamento.Fiado && request.CustomerId.HasValue)
+        if (hasPaymentInfo && request.PaymentMethod == PaymentMethod.OnAccount && request.CustomerId.HasValue)
         {
             await _pendingPaymentService.CreateForOrderAsync(
                 request.OrderId,
@@ -328,16 +330,16 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status == OrderStatus.Cancelado)
+        if (order.Status == OrderStatus.Cancelled)
         {
-            throw new InvalidOperationException("Pedido já foi cancelado.");
+            throw new InvalidOperationException("Order has already been cancelled.");
         }
 
         // For all non-Cancelado statuses, mark as Cancelado and keep in database
-        var wasDelivered = order.Status == OrderStatus.Finalizado || order.Status == OrderStatus.Pronto;
+        var wasDelivered = order.Status == OrderStatus.Completed || order.Status == OrderStatus.Ready;
 
         order.Cancel();
 
@@ -346,7 +348,7 @@ public class OrderService : BaseService, IOrderService
         // If order was delivered/ready, restore stock
         if (wasDelivered)
         {
-            await _inventoryService.EstornarBaixaPedidoAsync(order.Id, cancellationToken);
+            await _inventoryService.RevertOrderDeductionAsync(order.Id, cancellationToken);
         }
 
         return MapToDto(order);
@@ -358,7 +360,7 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
         await _orderRepository.DeleteAsync(order, cancellationToken);
@@ -370,12 +372,12 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status != OrderStatus.EmPreparacao)
+        if (order.Status != OrderStatus.InPreparation)
         {
-            throw new InvalidOperationException("Apenas pedidos em preparo podem ser marcados como prontos.");
+            throw new InvalidOperationException("Only orders in preparation can be marked as ready.");
         }
 
         order.MarkAsReady();
@@ -391,12 +393,12 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status != OrderStatus.Pronto)
+        if (order.Status != OrderStatus.Ready)
         {
-            throw new InvalidOperationException("Apenas pedidos prontos podem ser finalizados.");
+            throw new InvalidOperationException("Only ready orders can be finalized.");
         }
 
         if (!order.OrderItems.Any())
@@ -409,7 +411,7 @@ public class OrderService : BaseService, IOrderService
         await _orderRepository.UpdateAsync(order, cancellationToken);
 
         // Trigger automatic stock deduction
-        await _inventoryService.BaixaAutomaticaPedidoAsync(order.Id, order.OrderItems.ToList(), cancellationToken);
+        await _inventoryService.AutomaticOrderDeductionAsync(order.Id, order.OrderItems.ToList(), cancellationToken);
 
         return MapToDto(order);
     }
@@ -420,12 +422,12 @@ public class OrderService : BaseService, IOrderService
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
-        if (order.Status != OrderStatus.Aberto)
+        if (order.Status != OrderStatus.Open)
         {
-            throw new InvalidOperationException("Apenas pedidos abertos podem iniciar preparação.");
+            throw new InvalidOperationException("Only open orders can start preparation.");
         }
 
         order.StartPreparation();

@@ -63,7 +63,7 @@ public class OrderRepository : IOrderRepository
 
         if (excludeCancelled)
         {
-            query = query.Where(order => order.Status != OrderStatus.Cancelado);
+            query = query.Where(order => order.Status != OrderStatus.Cancelled);
         }
 
         // Apply sorting
@@ -126,7 +126,7 @@ public class OrderRepository : IOrderRepository
     public async Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
     {
         IQueryable<Order> query = _context.Orders
-            .Where(order => order.Status == OrderStatus.Aberto || order.Status == OrderStatus.EmPreparacao);
+            .Where(order => order.Status == OrderStatus.Open || order.Status == OrderStatus.InPreparation);
 
         if (customerId.HasValue)
         {
@@ -139,7 +139,7 @@ public class OrderRepository : IOrderRepository
     public async Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
     {
         return await _context.Orders
-            .AnyAsync(order => order.CustomerId == customerId && (order.Status == OrderStatus.Aberto || order.Status == OrderStatus.EmPreparacao), cancellationToken);
+            .AnyAsync(order => order.CustomerId == customerId && (order.Status == OrderStatus.Open || order.Status == OrderStatus.InPreparation), cancellationToken);
     }
 
     public async Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)

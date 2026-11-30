@@ -8,145 +8,145 @@ public class InventoryItem
 
     public int? ProductId { get; set; }
 
-    public Product? Produto { get; set; }
+    public Product? Product { get; set; }
 
-    public string Nome { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
 
-    public decimal QuantidadeAtual { get; set; }
+    public decimal CurrentQuantity { get; set; }
 
-    public decimal QuantidadeMinima { get; set; }
+    public decimal MinQuantity { get; set; }
 
-    public decimal QuantidadeTotalRecebida { get; set; }
+    public decimal TotalReceivedQuantity { get; set; }
 
-    public decimal ValorUnitario { get; set; }
+    public decimal UnitPrice { get; set; }
 
-    public string UnidadeMedida { get; set; } = "UN";
+    public string UnitOfMeasure { get; set; } = "UN";
 
     public string? Notes { get; set; }
 
-    public bool EstoqueBaixo => QuantidadeAtual <= QuantidadeMinima && QuantidadeAtual > 0;
+    public bool IsLowStock => CurrentQuantity <= MinQuantity && CurrentQuantity > 0;
 
-    public bool EstoqueZerado => QuantidadeAtual <= 0;
+    public bool IsOutOfStock => CurrentQuantity <= 0;
 
-    public decimal ValorTotalEstoque => QuantidadeAtual * ValorUnitario;
+    public decimal TotalValue => CurrentQuantity * UnitPrice;
 
     public ICollection<InventoryMovement> Movements { get; set; } = [];
 
     public void ValidateForCreate()
     {
-        if (string.IsNullOrWhiteSpace(Nome))
+        if (string.IsNullOrWhiteSpace(Name))
         {
-            throw new ArgumentException("Nome é obrigatório.", nameof(Nome));
+            throw new ArgumentException("Name is required.", nameof(Name));
         }
 
-        if (Nome.Length > 150)
+        if (Name.Length > 150)
         {
-            throw new ArgumentException("Nome deve ter no máximo 150 caracteres.", nameof(Nome));
+            throw new ArgumentException("Name must have at most 150 characters.", nameof(Name));
         }
 
-        if (QuantidadeMinima < 0)
+        if (MinQuantity < 0)
         {
-            throw new ArgumentException("Quantidade mínima não pode ser negativa.", nameof(QuantidadeMinima));
+            throw new ArgumentException("Minimum quantity cannot be negative.", nameof(MinQuantity));
         }
 
-        if (ValorUnitario < 0)
+        if (UnitPrice < 0)
         {
-            throw new ArgumentException("Valor unitário não pode ser negativo.", nameof(ValorUnitario));
+            throw new ArgumentException("Unit price cannot be negative.", nameof(UnitPrice));
         }
 
-        if (string.IsNullOrWhiteSpace(UnidadeMedida))
+        if (string.IsNullOrWhiteSpace(UnitOfMeasure))
         {
-            throw new ArgumentException("Unidade de medida é obrigatória.", nameof(UnidadeMedida));
+            throw new ArgumentException("Unit of measure is required.", nameof(UnitOfMeasure));
         }
 
-        if (UnidadeMedida.Length > 20)
+        if (UnitOfMeasure.Length > 20)
         {
-            throw new ArgumentException("Unidade de medida deve ter no máximo 20 caracteres.", nameof(UnidadeMedida));
+            throw new ArgumentException("Unit of measure must have at most 20 characters.", nameof(UnitOfMeasure));
         }
 
         if (Notes?.Length > 500)
         {
-            throw new ArgumentException("Observações deve ter no máximo 500 caracteres.", nameof(Notes));
+            throw new ArgumentException("Notes must have at most 500 characters.", nameof(Notes));
         }
     }
 
     public void ValidateForUpdate()
     {
-        if (QuantidadeMinima < 0)
+        if (MinQuantity < 0)
         {
-            throw new ArgumentException("Quantidade mínima não pode ser negativa.", nameof(QuantidadeMinima));
+            throw new ArgumentException("Minimum quantity cannot be negative.", nameof(MinQuantity));
         }
 
-        if (ValorUnitario < 0)
+        if (UnitPrice < 0)
         {
-            throw new ArgumentException("Valor unitário não pode ser negativo.", nameof(ValorUnitario));
+            throw new ArgumentException("Unit price cannot be negative.", nameof(UnitPrice));
         }
 
-        if (string.IsNullOrWhiteSpace(UnidadeMedida))
+        if (string.IsNullOrWhiteSpace(UnitOfMeasure))
         {
-            throw new ArgumentException("Unidade de medida é obrigatória.", nameof(UnidadeMedida));
+            throw new ArgumentException("Unit of measure is required.", nameof(UnitOfMeasure));
         }
 
-        if (UnidadeMedida.Length > 20)
+        if (UnitOfMeasure.Length > 20)
         {
-            throw new ArgumentException("Unidade de medida deve ter no máximo 20 caracteres.", nameof(UnidadeMedida));
+            throw new ArgumentException("Unit of measure must have at most 20 characters.", nameof(UnitOfMeasure));
         }
 
         if (Notes?.Length > 500)
         {
-            throw new ArgumentException("Observações deve ter no máximo 500 caracteres.", nameof(Notes));
+            throw new ArgumentException("Notes must have at most 500 characters.", nameof(Notes));
         }
     }
 
-    public void ApplyEntrada(decimal quantidade, decimal valorUnitario, string? fornecedor, string? observacoes)
+    public void ApplyEntry(decimal quantity, decimal unitPrice, string? supplier, string? notes)
     {
-        if (quantidade <= 0)
+        if (quantity <= 0)
         {
-            throw new ArgumentException("Quantidade de entrada deve ser maior que zero.", nameof(quantidade));
+            throw new ArgumentException("Entry quantity must be greater than zero.", nameof(quantity));
         }
 
-        QuantidadeAtual += quantidade;
-        QuantidadeTotalRecebida += quantidade;
-        ValorUnitario = valorUnitario;
+        CurrentQuantity += quantity;
+        TotalReceivedQuantity += quantity;
+        UnitPrice = unitPrice;
 
         var movement = new InventoryMovement
         {
             InventoryItemId = Id,
-            Tipo = InventoryMovementType.Entrada,
-            Motivo = InventoryMovementReason.Compra,
-            Quantidade = quantidade,
-            ValorUnitario = valorUnitario,
-            DataHora = DateTime.UtcNow,
-            Fornecedor = fornecedor,
-            Notes = observacoes
+            Type = InventoryMovementType.Entry,
+            Reason = InventoryMovementReason.Purchase,
+            Quantity = quantity,
+            UnitPrice = unitPrice,
+            DateTime = DateTime.UtcNow,
+            Supplier = supplier,
+            Notes = notes
         };
 
         Movements.Add(movement);
     }
 
-    public void ApplySaida(decimal quantidade, InventoryMovementReason motivo, string? observacoes)
+    public void ApplyExit(decimal quantity, InventoryMovementReason reason, string? notes)
     {
-        if (quantidade <= 0)
+        if (quantity <= 0)
         {
-            throw new ArgumentException("Quantidade de saída deve ser maior que zero.", nameof(quantidade));
+            throw new ArgumentException("Exit quantity must be greater than zero.", nameof(quantity));
         }
 
-        if (QuantidadeAtual < quantidade)
+        if (CurrentQuantity < quantity)
         {
-            throw new InvalidOperationException($"Estoque insuficiente. Disponível: {QuantidadeAtual}, Solicitado: {quantidade}");
+            throw new InvalidOperationException($"Insufficient stock. Available: {CurrentQuantity}, Requested: {quantity}");
         }
 
-        QuantidadeAtual -= quantidade;
+        CurrentQuantity -= quantity;
 
         var movement = new InventoryMovement
         {
             InventoryItemId = Id,
-            Tipo = InventoryMovementType.Saida,
-            Motivo = motivo,
-            Quantidade = quantidade,
-            ValorUnitario = ValorUnitario,
-            DataHora = DateTime.UtcNow,
-            Notes = observacoes
+            Type = InventoryMovementType.Exit,
+            Reason = reason,
+            Quantity = quantity,
+            UnitPrice = UnitPrice,
+            DateTime = DateTime.UtcNow,
+            Notes = notes
         };
 
         Movements.Add(movement);

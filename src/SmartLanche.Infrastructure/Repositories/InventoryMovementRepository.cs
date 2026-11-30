@@ -14,26 +14,26 @@ public class InventoryMovementRepository : IInventoryMovementRepository
         _context = context;
     }
 
-    public async Task<IReadOnlyList<InventoryMovement>> GetByItemAsync(int itemId, DateTime? dataInicio, DateTime? dataFim, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<InventoryMovement>> GetByItemAsync(int itemId, DateTime? fromDate, DateTime? toDate, CancellationToken cancellationToken = default)
     {
         var query = _context.InventoryMovements
             .AsNoTracking()
             .Where(m => m.InventoryItemId == itemId);
 
-        if (dataInicio.HasValue)
+        if (fromDate.HasValue)
         {
-            query = query.Where(m => m.DataHora >= dataInicio.Value);
+            query = query.Where(m => m.DateTime >= fromDate.Value);
         }
 
-        if (dataFim.HasValue)
+        if (toDate.HasValue)
         {
             // Add 1 day to include the entire end day (up to 23:59:59)
-            var endOfDay = dataFim.Value.Date.AddDays(1);
-            query = query.Where(m => m.DataHora < endOfDay);
+            var endOfDay = toDate.Value.Date.AddDays(1);
+            query = query.Where(m => m.DateTime < endOfDay);
         }
 
         return await query
-            .OrderByDescending(m => m.DataHora)
+            .OrderByDescending(m => m.DateTime)
             .ToListAsync(cancellationToken);
     }
 
@@ -42,7 +42,7 @@ public class InventoryMovementRepository : IInventoryMovementRepository
         return await _context.InventoryMovements
             .AsNoTracking()
             .Where(m => m.OrderId == orderId)
-            .OrderByDescending(m => m.DataHora)
+            .OrderByDescending(m => m.DateTime)
             .ToListAsync(cancellationToken);
     }
 

@@ -27,26 +27,26 @@ public class PendingPaymentService : IPendingPaymentService
 
         if (pendingPayment is null)
         {
-            return new RegisterPendingPaymentResult(false, null, "Pendência não encontrada.");
+            return new RegisterPendingPaymentResult { Success = false, PendingPayment = null, ErrorMessage = "Pending payment not found." };
         }
 
         try
         {
-            pendingPayment.RegistrarPagamento(request.Amount, request.PaymentMethod, request.Notes);
+            pendingPayment.RegisterPayment(request.Amount, request.PaymentMethod, request.Notes);
 
             await _pendingPaymentRepository.UpdateAsync(pendingPayment, cancellationToken);
 
             var dto = MapToDto(pendingPayment);
 
-            return new RegisterPendingPaymentResult(true, dto, null);
+            return new RegisterPendingPaymentResult { Success = true, PendingPayment = dto, ErrorMessage = null };
         }
         catch (ArgumentException ex)
         {
-            return new RegisterPendingPaymentResult(false, null, ex.Message);
+            return new RegisterPendingPaymentResult { Success = false, PendingPayment = null, ErrorMessage = ex.Message };
         }
         catch (InvalidOperationException ex)
         {
-            return new RegisterPendingPaymentResult(false, null, ex.Message);
+            return new RegisterPendingPaymentResult { Success = false, PendingPayment = null, ErrorMessage = ex.Message };
         }
     }
 
@@ -78,7 +78,7 @@ public class PendingPaymentService : IPendingPaymentService
         return pendingPayments.Select(MapToDto).ToList();
     }
 
-    public async Task<IReadOnlyList<PendingPaymentDto>> GetByStatusAsync(StatusPagamentoPendente status, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<PendingPaymentDto>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
     {
         var pendingPayments = await _pendingPaymentRepository.GetByStatusAsync(status, cancellationToken);
 
@@ -95,31 +95,33 @@ public class PendingPaymentService : IPendingPaymentService
         }
 
         return pendingPayment.History
-            .OrderByDescending(h => h.DataHora)
-            .Select(h => new PendingPaymentHistoryDto(
-                h.Id,
-                h.PendingPaymentId,
-                h.ValorPago,
-                h.DataHora,
-                h.FormaPagamento,
-                h.Notes))
+            .OrderByDescending(h => h.DateTime)
+            .Select(h => new PendingPaymentHistoryDto
+            {
+                Id = h.Id,
+                PendingPaymentId = h.PendingPaymentId,
+                AmountPaid = h.AmountPaid,
+                DateTime = h.DateTime,
+                PaymentMethod = h.PaymentMethod,
+                Notes = h.Notes
+            })
             .ToList();
     }
 
-    public async Task<PendingPaymentDto> CreateForOrderAsync(int orderId, int customerId, decimal valor, string? observacoes, CancellationToken cancellationToken = default)
+    public async Task<PendingPaymentDto> CreateForOrderAsync(int orderId, int customerId, decimal amount, string? notes, CancellationToken cancellationToken = default)
     {
         var order = await _orderRepository.GetByIdAsync(orderId, cancellationToken);
 
         if (order is null)
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
+            throw new InvalidOperationException("The specified order does not exist.");
         }
 
         var customer = await _customerRepository.GetByIdAsync(customerId, cancellationToken);
 
         if (customer is null)
         {
-            throw new InvalidOperationException("O cliente informado não existe.");
+            throw new InvalidOperationException("The specified customer does not exist.");
         }
 
         // Check if there's already a pending payment for this order
@@ -127,18 +129,18 @@ public class PendingPaymentService : IPendingPaymentService
 
         if (existing is not null)
         {
-            throw new InvalidOperationException("Já existe uma pendência para este pedido.");
+            throw new InvalidOperationException("A pending payment already exists for this order.");
         }
 
         var pendingPayment = new PendingPayment
         {
             OrderId = orderId,
             CustomerId = customerId,
-            ValorOriginal = valor,
-            ValorPago = 0m,
-            DataHora = DateTime.Now,
-            StatusPagamento = StatusPagamentoPendente.NaoPago,
-            Notes = observacoes
+            OriginalAmount = amount,
+            AmountPaid = 0m,
+            DateTime = DateTime.Now,
+            PaymentStatus = PaymentStatus.Unpaid,
+            Notes = notes
         };
 
         await _pendingPaymentRepository.AddAsync(pendingPayment, cancellationToken);
@@ -148,57 +150,63 @@ public class PendingPaymentService : IPendingPaymentService
 
     private static PendingPaymentDto MapToDto(PendingPayment pp)
     {
-        return new PendingPaymentDto(
-            pp.Id,
-            pp.CustomerId,
-            pp.Customer?.Name ?? string.Empty,
-            pp.OrderId,
-            pp.ValorOriginal,
-            pp.ValorPago,
-            pp.SaldoPendente,
-            pp.DataHora,
-            pp.StatusPagamento,
-            pp.DataPagamento,
-            pp.Notes,
-            pp.History
-                .OrderByDescending(h => h.DataHora)
-                .Select(h => new PendingPaymentHistoryDto(
-                    h.Id,
-                    h.PendingPaymentId,
-                    h.ValorPago,
-                    h.DataHora,
-                    h.FormaPagamento,
-                    h.Notes))
-                .ToList());
+        return new PendingPaymentDto
+        {
+            Id = pp.Id,
+            CustomerId = pp.CustomerId,
+            CustomerName = pp.Customer?.Name ?? string.Empty,
+            OrderId = pp.OrderId,
+            OriginalAmount = pp.OriginalAmount,
+            AmountPaid = pp.AmountPaid,
+            PendingBalance = pp.PendingBalance,
+            DateTime = pp.DateTime,
+            PaymentStatus = pp.PaymentStatus,
+            PaymentDate = pp.PaymentDate,
+            Notes = pp.Notes,
+            History = pp.History
+                .OrderByDescending(h => h.DateTime)
+                .Select(h => new PendingPaymentHistoryDto
+                {
+                    Id = h.Id,
+                    PendingPaymentId = h.PendingPaymentId,
+                    AmountPaid = h.AmountPaid,
+                    DateTime = h.DateTime,
+                    PaymentMethod = h.PaymentMethod,
+                    Notes = h.Notes
+                })
+                .ToList()
+        };
     }
 
-    public async Task<decimal> GetSaldoDevedorAsync(int customerId, CancellationToken cancellationToken = default)
+    public async Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
     {
         var pendingPayments = await _pendingPaymentRepository.GetByCustomerIdAsync(customerId, cancellationToken);
 
         return pendingPayments
-            .Where(pp => pp.StatusPagamento == StatusPagamentoPendente.NaoPago)
-            .Sum(pp => pp.SaldoPendente);
+            .Where(pp => pp.PaymentStatus == PaymentStatus.Unpaid)
+            .Sum(pp => pp.PendingBalance);
     }
 
-    public async Task<IReadOnlyList<DevedorDto>> GetDevedoresAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
     {
         var allPending = await _pendingPaymentRepository.GetAllAsync(cancellationToken);
 
-        var devedores = allPending
-            .Where(pp => pp.StatusPagamento == StatusPagamentoPendente.NaoPago)
+        var debtors = allPending
+            .Where(pp => pp.PaymentStatus == PaymentStatus.Unpaid)
             .GroupBy(pp => pp.Customer)
             .Where(g => g.Key is not null && g.Key.IsActive)
-            .Select(g => new DevedorDto(
-                g.Key!.Id,
-                g.Key.Name,
-                g.Key.Phone,
-                g.Sum(pp => pp.SaldoPendente),
-                g.Count(),
-                g.Max(pp => pp.DataHora)))
+            .Select(g => new DebtorDto
+            {
+                CustomerId = g.Key!.Id,
+                CustomerName = g.Key.Name,
+                CustomerPhone = g.Key.Phone,
+                DebtBalance = g.Sum(pp => pp.PendingBalance),
+                PendingCount = g.Count(),
+                LastPendingDate = g.Max(pp => pp.DateTime)
+            })
             .OrderByDescending(d => d.DebtBalance)
             .ToList();
 
-        return devedores;
+        return debtors;
     }
 }

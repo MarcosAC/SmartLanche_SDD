@@ -16,7 +16,7 @@ public sealed class RegisterPaymentDialogViewModel : INotifyPropertyChanged
     private readonly IToastNotificationService _toastService;
 
     private decimal? _valorPagamento;
-    private FormaPagamento _selectedFormaPagamento = FormaPagamento.Dinheiro;
+    private PaymentMethod _selectedPaymentMethod = PaymentMethod.Cash;
     private string? _observacoes;
     private string? _validationError;
 
@@ -40,7 +40,7 @@ public sealed class RegisterPaymentDialogViewModel : INotifyPropertyChanged
 
     public PendingPaymentDto PendingPayment => _pendingPayment;
 
-    public FormaPagamento[] FormasPagamento => Enum.GetValues<FormaPagamento>();
+    public PaymentMethod[] FormasPagamento => Enum.GetValues<PaymentMethod>();
 
     public decimal? ValorPagamento
     {
@@ -54,12 +54,12 @@ public sealed class RegisterPaymentDialogViewModel : INotifyPropertyChanged
         }
     }
 
-    public FormaPagamento SelectedFormaPagamento
+    public PaymentMethod SelectedPaymentMethod
     {
-        get => _selectedFormaPagamento;
+        get => _selectedPaymentMethod;
         set
         {
-            if (SetProperty(ref _selectedFormaPagamento, value))
+            if (SetProperty(ref _selectedPaymentMethod, value))
             {
                 OnPropertyChanged(nameof(CanConfirm));
             }
@@ -111,11 +111,13 @@ public sealed class RegisterPaymentDialogViewModel : INotifyPropertyChanged
         {
             var valor = ValorPagamento!.Value;
 
-            var request = new RegisterPendingPaymentRequest(
-                _pendingPayment.Id,
-                valor,
-                SelectedFormaPagamento,
-                string.IsNullOrWhiteSpace(Observacoes) ? null : Observacoes);
+            var request = new RegisterPendingPaymentRequest
+            {
+                PendingPaymentId = _pendingPayment.Id,
+                Amount = valor,
+                PaymentMethod = SelectedPaymentMethod,
+                Notes = string.IsNullOrWhiteSpace(Observacoes) ? null : Observacoes
+            };
 
             var result = await _pendingPaymentService.RegisterPaymentAsync(request);
 

@@ -257,15 +257,15 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     public decimal TotalAmount => _order?.TotalAmount ?? 0;
 
-    public string Status => _order?.Status.ToString() ?? "Novo";
+    public string Status => _order?.Status.ToString() ?? "New";
 
-    public bool CanAddItems => (_order is null || _order.Status == OrderStatus.Aberto || _order.Status == OrderStatus.EmPreparacao) && !IsLoading;
+    public bool CanAddItems => (_order is null || _order.Status == OrderStatus.Open || _order.Status == OrderStatus.InPreparation) && !IsLoading;
 
-    public bool CanStartPreparation => _order is not null && _order.Status == OrderStatus.Aberto;
+    public bool CanStartPreparation => _order is not null && _order.Status == OrderStatus.Open;
 
-    public bool CanMarkAsReady => _order is not null && _order.Status == OrderStatus.EmPreparacao;
+    public bool CanMarkAsReady => _order is not null && _order.Status == OrderStatus.InPreparation;
 
-    public bool CanCancelOrder => _order is not null && _order.Status != OrderStatus.Cancelado && _order.Status != OrderStatus.Finalizado;
+    public bool CanCancelOrder => _order is not null && _order.Status != OrderStatus.Cancelled && _order.Status != OrderStatus.Completed;
 
     public async Task InitializeAsync(OrderDto? existingOrder)
     {
@@ -336,7 +336,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task StartPreparationAsync()
     {
-        if (_order is null || _order.Status != OrderStatus.Aberto || IsLoading) return;
+        if (_order is null || _order.Status != OrderStatus.Open || IsLoading) return;
 
         try
         {
@@ -414,7 +414,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task AddItemAsync(object? parameter)
     {
-        if (_order is not null && _order.Status != OrderStatus.Aberto && _order.Status != OrderStatus.EmPreparacao) return;
+        if (_order is not null && _order.Status != OrderStatus.Open && _order.Status != OrderStatus.InPreparation) return;
         if (IsLoading) return;
 
         var product = parameter as ProductDto ?? SelectedProduct;
@@ -487,7 +487,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task IncreaseOrderItemQuantityAsync(OrderItemDto? item)
     {
-        if (_order is null || (_order.Status != OrderStatus.Aberto && _order.Status != OrderStatus.EmPreparacao) || IsLoading || item is null) return;
+        if (_order is null || (_order.Status != OrderStatus.Open && _order.Status != OrderStatus.InPreparation) || IsLoading || item is null) return;
         if (item.Quantity >= 99) return;
 
         try
@@ -521,7 +521,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task DecreaseOrderItemQuantityAsync(OrderItemDto? item)
     {
-        if (_order is null || (_order.Status != OrderStatus.Aberto && _order.Status != OrderStatus.EmPreparacao) || IsLoading || item is null) return;
+        if (_order is null || (_order.Status != OrderStatus.Open && _order.Status != OrderStatus.InPreparation) || IsLoading || item is null) return;
         if (item.Quantity <= 1) return;
 
         try
@@ -555,7 +555,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task RemoveItemAsync(object? parameter)
     {
-        if (_order is null || (_order.Status != OrderStatus.Aberto && _order.Status != OrderStatus.EmPreparacao) || IsLoading) return;
+        if (_order is null || (_order.Status != OrderStatus.Open && _order.Status != OrderStatus.InPreparation) || IsLoading) return;
 
         var item = parameter as OrderItemDto ?? SelectedOrderItem;
         if (item is null) return;
@@ -592,7 +592,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task AddComboAsync(object? parameter)
     {
-        if (_order is not null && _order.Status != OrderStatus.Aberto && _order.Status != OrderStatus.EmPreparacao) return;
+        if (_order is not null && _order.Status != OrderStatus.Open && _order.Status != OrderStatus.InPreparation) return;
         if (IsLoading) return;
 
         if (parameter is not int comboId) return;
@@ -605,7 +605,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             var combo = await _comboService.GetByIdAsync(comboId);
             if (combo is null)
             {
-                _toastService.ShowError("Combo não encontrado.");
+                _toastService.ShowError("Combo not found.");
                 return;
             }
 
@@ -633,7 +633,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanAddItems));
             UpdateCommandStates();
 
-            _toastService.ShowSuccess($"Combo '{combo.Name}' adicionado ao pedido.");
+            _toastService.ShowSuccess($"Combo '{combo.Name}' added to order.");
         }
         catch (Exception ex)
         {
@@ -647,7 +647,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task RecalculateAsync()
     {
-        if (_order is null || (_order.Status != OrderStatus.Aberto && _order.Status != OrderStatus.EmPreparacao) || IsLoading) return;
+        if (_order is null || (_order.Status != OrderStatus.Open && _order.Status != OrderStatus.InPreparation) || IsLoading) return;
 
         try
         {
@@ -685,7 +685,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     private async Task MarkAsReadyAsync()
     {
-        if (_order is null || _order.Status != OrderStatus.EmPreparacao || IsLoading) return;
+        if (_order is null || _order.Status != OrderStatus.InPreparation || IsLoading) return;
 
         try
         {
@@ -699,7 +699,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanAddItems));
             UpdateCommandStates();
 
-            _toastService.ShowSuccess("Pedido marcado como pronto.");
+            _toastService.ShowSuccess("Order marked as ready.");
             WasSaved = true;
             RequestClose?.Invoke();
         }
@@ -718,8 +718,8 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
         if (_order is null || CanCancelOrder == false || IsLoading) return;
 
         var result = MessageBox.Show(
-            "Tem certeza que deseja cancelar este pedido?",
-            "Confirmar cancelamento",
+            "Are you sure you want to cancel this order?",
+            "Confirm cancellation",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
@@ -738,7 +738,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanAddItems));
             UpdateCommandStates();
 
-            _toastService.ShowSuccess("Pedido cancelado.");
+            _toastService.ShowSuccess("Order cancelled.");
             WasSaved = true;
             RequestClose?.Invoke();
         }

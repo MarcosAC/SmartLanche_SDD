@@ -57,7 +57,7 @@ public class PendingPaymentRepository : IPendingPaymentRepository
             .Include(pp => pp.Order)
             .Include(pp => pp.History)
             .Where(pp => pp.CustomerId == customerId)
-            .OrderByDescending(pp => pp.DataHora)
+            .OrderByDescending(pp => pp.DateTime)
             .ToListAsync(cancellationToken);
     }
 
@@ -69,11 +69,11 @@ public class PendingPaymentRepository : IPendingPaymentRepository
             .Include(pp => pp.Customer)
             .Include(pp => pp.Order)
             .Include(pp => pp.History)
-            .OrderByDescending(pp => pp.DataHora)
+            .OrderByDescending(pp => pp.DateTime)
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(StatusPagamentoPendente status, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
     {
         return await _context.PendingPayments
             .AsNoTracking()
@@ -81,8 +81,8 @@ public class PendingPaymentRepository : IPendingPaymentRepository
             .Include(pp => pp.Customer)
             .Include(pp => pp.Order)
             .Include(pp => pp.History)
-            .Where(pp => pp.StatusPagamento == status)
-            .OrderByDescending(pp => pp.DataHora)
+            .Where(pp => pp.PaymentStatus == status)
+            .OrderByDescending(pp => pp.DateTime)
             .ToListAsync(cancellationToken);
     }
 
@@ -100,37 +100,39 @@ public class PendingPaymentRepository : IPendingPaymentRepository
     }
 
     // Pending-orders specific
-    public async Task<decimal> GetSaldoDevedorAsync(int customerId, CancellationToken cancellationToken = default)
+    public async Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
     {
         return await _context.PendingPayments
             .AsNoTracking()
-            .Where(pp => pp.CustomerId == customerId && pp.StatusPagamento == StatusPagamentoPendente.NaoPago)
-            .SumAsync(pp => pp.ValorOriginal - pp.ValorPago, cancellationToken);
+            .Where(pp => pp.CustomerId == customerId && pp.PaymentStatus == PaymentStatus.Unpaid)
+            .SumAsync(pp => pp.OriginalAmount - pp.AmountPaid, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<DevedorDto>> GetDevedoresAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
     {
         // Load filtered data first, then group in memory to avoid EF Core translation issues
         var pendingPayments = await _context.PendingPayments
             .AsNoTracking()
             .Include(pp => pp.Customer)
-            .Where(pp => pp.StatusPagamento == StatusPagamentoPendente.NaoPago
+            .Where(pp => pp.PaymentStatus == PaymentStatus.Unpaid
                 && pp.Customer != null
                 && pp.Customer.IsActive)
             .ToListAsync(cancellationToken);
 
-        var devedores = pendingPayments
+        var debtors = pendingPayments
             .GroupBy(pp => new { pp.CustomerId, pp.Customer!.Name, pp.Customer!.Phone })
-            .Select(g => new DevedorDto(
-                g.Key.CustomerId,
-                g.Key.Name,
-                g.Key.Phone,
-                g.Sum(pp => pp.ValorOriginal - pp.ValorPago),
-                g.Count(),
-                g.Max(pp => pp.DataHora)))
+            .Select(g => new DebtorDto
+            {
+                CustomerId = g.Key.CustomerId,
+                CustomerName = g.Key.Name,
+                CustomerPhone = g.Key.Phone,
+                DebtBalance = g.Sum(pp => pp.OriginalAmount - pp.AmountPaid),
+                PendingCount = g.Count(),
+                LastPendingDate = g.Max(pp => pp.DateTime)
+            })
             .OrderByDescending(d => d.DebtBalance)
             .ToList();
 
-        return devedores;
+        return debtors;
     }
 }

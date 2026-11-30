@@ -176,7 +176,15 @@ namespace SmartLanche.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("Nome")
+                    b.Property<decimal>("CurrentQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<decimal>("MinQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
@@ -188,24 +196,16 @@ namespace SmartLanche.Infrastructure.Data.Migrations
                     b.Property<int?>("ProductId")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("QuantidadeAtual")
+                    b.Property<decimal>("TotalReceivedQuantity")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
 
-                    b.Property<decimal>("QuantidadeMinima")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
-
-                    b.Property<decimal>("QuantidadeTotalRecebida")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
-
-                    b.Property<string>("UnidadeMedida")
+                    b.Property<string>("UnitOfMeasure")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
-                    b.Property<decimal>("ValorUnitario")
+                    b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
 
@@ -229,19 +229,12 @@ namespace SmartLanche.Infrastructure.Data.Migrations
                     b.Property<int?>("ComboId")
                         .HasColumnType("int");
 
-                    b.Property<DateTime>("DataHora")
+                    b.Property<DateTime>("DateTime")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("SYSDATETIME()");
 
-                    b.Property<string>("Fornecedor")
-                        .HasMaxLength(150)
-                        .HasColumnType("nvarchar(150)");
-
                     b.Property<int>("InventoryItemId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("Motivo")
                         .HasColumnType("int");
 
                     b.Property<string>("Notes")
@@ -251,14 +244,21 @@ namespace SmartLanche.Infrastructure.Data.Migrations
                     b.Property<int?>("OrderId")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("Quantidade")
+                    b.Property<decimal>("Quantity")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
 
-                    b.Property<int>("Tipo")
+                    b.Property<int>("Reason")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("ValorUnitario")
+                    b.Property<string>("Supplier")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
 
@@ -266,15 +266,15 @@ namespace SmartLanche.Infrastructure.Data.Migrations
 
                     b.HasIndex("ComboId");
 
-                    b.HasIndex("DataHora");
+                    b.HasIndex("DateTime");
 
                     b.HasIndex("InventoryItemId");
 
-                    b.HasIndex("Motivo");
-
                     b.HasIndex("OrderId");
 
-                    b.HasIndex("Tipo");
+                    b.HasIndex("Reason");
+
+                    b.HasIndex("Type");
 
                     b.ToTable("InventoryMovements", (string)null);
                 });
@@ -374,21 +374,22 @@ namespace SmartLanche.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<DateTime>("DataHora")
+                    b.Property<decimal>("AmountPaid")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Change")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("DateTime")
                         .HasColumnType("datetime2");
 
-                    b.Property<bool>("Estornado")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTime?>("EstornoDataHora")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("EstornoMotivo")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<int>("FormaPagamento")
+                    b.Property<int>("Installments")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsReversed")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
@@ -397,16 +398,15 @@ namespace SmartLanche.Infrastructure.Data.Migrations
                     b.Property<int>("OrderId")
                         .HasColumnType("int");
 
-                    b.Property<int>("Parcelas")
+                    b.Property<int>("PaymentMethod")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("Troco")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
+                    b.Property<string>("ReversalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
-                    b.Property<decimal>("ValorPago")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
+                    b.Property<DateTime?>("ReversedAt")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
@@ -423,13 +423,14 @@ namespace SmartLanche.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("AmountPaid")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
 
-                    b.Property<DateTime>("DataHora")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("DataPagamento")
+                    b.Property<DateTime>("DateTime")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Notes")
@@ -439,16 +440,15 @@ namespace SmartLanche.Infrastructure.Data.Migrations
                     b.Property<int>("OrderId")
                         .HasColumnType("int");
 
-                    b.Property<int>("StatusPagamento")
+                    b.Property<decimal>("OriginalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("PaymentDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("PaymentStatus")
                         .HasColumnType("int");
-
-                    b.Property<decimal>("ValorOriginal")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
-
-                    b.Property<decimal>("ValorPago")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
 
                     b.HasKey("Id");
 
@@ -457,7 +457,7 @@ namespace SmartLanche.Infrastructure.Data.Migrations
                     b.HasIndex("OrderId")
                         .IsUnique();
 
-                    b.HasIndex("StatusPagamento");
+                    b.HasIndex("PaymentStatus");
 
                     b.ToTable("PendingPayments", (string)null);
                 });
@@ -470,22 +470,22 @@ namespace SmartLanche.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<DateTime>("DataHora")
-                        .HasColumnType("datetime2");
+                    b.Property<decimal>("AmountPaid")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
-                    b.Property<int>("FormaPagamento")
-                        .HasColumnType("int");
+                    b.Property<DateTime>("DateTime")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<int>("PendingPaymentId")
+                    b.Property<int>("PaymentMethod")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("ValorPago")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
+                    b.Property<int>("PendingPaymentId")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -625,12 +625,12 @@ namespace SmartLanche.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("SmartLanche.Domain.Entities.InventoryItem", b =>
                 {
-                    b.HasOne("SmartLanche.Domain.Entities.Product", "Produto")
+                    b.HasOne("SmartLanche.Domain.Entities.Product", "Product")
                         .WithOne()
                         .HasForeignKey("SmartLanche.Domain.Entities.InventoryItem", "ProductId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.Navigation("Produto");
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("SmartLanche.Domain.Entities.InventoryMovement", b =>

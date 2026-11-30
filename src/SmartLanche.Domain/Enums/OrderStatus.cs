@@ -4,18 +4,18 @@ namespace SmartLanche.Domain.Enums;
 
 public enum OrderStatus
 {
-    [Description("Aberto")]
-    Aberto = 1,
+    [Description("Open")]
+    Open = 1,
 
-    [Description("Em Preparo")]
-    EmPreparacao = 2,
+    [Description("In Preparation")]
+    InPreparation = 2,
 
-    [Description("Pronto")]
-    Pronto = 3,
+    [Description("Ready")]
+    Ready = 3,
 
-    [Description("Finalizado")]
-    Finalizado = 4,
+    [Description("Completed")]
+    Completed = 4,
 
-    [Description("Cancelado")]
-    Cancelado = 5
+    [Description("Cancelled")]
+    Cancelled = 5
 }

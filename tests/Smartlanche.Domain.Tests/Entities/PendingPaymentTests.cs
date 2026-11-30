@@ -7,192 +7,192 @@ namespace SmartLanche.Domain.Tests.Entities;
 public class PendingPaymentTests
 {
     [Fact]
-    public void PendingPayment_SaldoPendente_CalculatesCorrectly()
+    public void PendingPayment_PendingBalance_CalculatesCorrectly()
     {
         var pending = new PendingPayment
         {
-            ValorOriginal = 100m,
-            ValorPago = 30m
+            OriginalAmount = 100m,
+            AmountPaid = 30m
         };
 
-        Assert.Equal(70m, pending.SaldoPendente);
+        Assert.Equal(70m, pending.PendingBalance);
     }
 
     [Fact]
-    public void PendingPayment_RegistrarPagamento_PartialPayment_UpdatesSaldoAndStatus()
+    public void PendingPayment_RegisterPayment_PartialPayment_UpdatesBalanceAndStatus()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 0m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago
+            OriginalAmount = 100m,
+            AmountPaid = 0m,
+            PaymentStatus = PaymentStatus.Unpaid
         };
 
-        pending.RegistrarPagamento(30m, FormaPagamento.Dinheiro, "Pagamento parcial");
+        pending.RegisterPayment(30m, PaymentMethod.Cash, "Partial payment");
 
-        Assert.Equal(30m, pending.ValorPago);
-        Assert.Equal(70m, pending.SaldoPendente);
-        Assert.Equal(StatusPagamentoPendente.NaoPago, pending.StatusPagamento);
-        Assert.Null(pending.DataPagamento);
+        Assert.Equal(30m, pending.AmountPaid);
+        Assert.Equal(70m, pending.PendingBalance);
+        Assert.Equal(PaymentStatus.Unpaid, pending.PaymentStatus);
+        Assert.Null(pending.PaymentDate);
         Assert.Single(pending.History);
-        Assert.Equal(30m, pending.History.First().ValorPago);
-        Assert.Equal(FormaPagamento.Dinheiro, pending.History.First().FormaPagamento);
-        Assert.Equal("Pagamento parcial", pending.History.First().Notes);
+        Assert.Equal(30m, pending.History.First().AmountPaid);
+        Assert.Equal(PaymentMethod.Cash, pending.History.First().PaymentMethod);
+        Assert.Equal("Partial payment", pending.History.First().Notes);
     }
 
     [Fact]
-    public void PendingPayment_RegistrarPagamento_FullPayment_SetsStatusToPago()
+    public void PendingPayment_RegisterPayment_FullPayment_SetsStatusToPaid()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 0m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago
+            OriginalAmount = 100m,
+            AmountPaid = 0m,
+            PaymentStatus = PaymentStatus.Unpaid
         };
 
-        pending.RegistrarPagamento(30m, FormaPagamento.Dinheiro, "Parte 1");
-        pending.RegistrarPagamento(70m, FormaPagamento.Pix, "Quitacao total");
+        pending.RegisterPayment(30m, PaymentMethod.Cash, "Part 1");
+        pending.RegisterPayment(70m, PaymentMethod.Pix, "Full payment");
 
-        Assert.Equal(100m, pending.ValorPago);
-        Assert.Equal(0m, pending.SaldoPendente);
-        Assert.Equal(StatusPagamentoPendente.Pago, pending.StatusPagamento);
-        Assert.NotNull(pending.DataPagamento);
+        Assert.Equal(100m, pending.AmountPaid);
+        Assert.Equal(0m, pending.PendingBalance);
+        Assert.Equal(PaymentStatus.Paid, pending.PaymentStatus);
+        Assert.NotNull(pending.PaymentDate);
         Assert.Equal(2, pending.History.Count);
     }
 
     [Fact]
-    public void PendingPayment_RegistrarPagamento_MultiplePayments_AccumulatesCorrectly()
+    public void PendingPayment_RegisterPayment_MultiplePayments_AccumulatesCorrectly()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 0m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago
+            OriginalAmount = 100m,
+            AmountPaid = 0m,
+            PaymentStatus = PaymentStatus.Unpaid
         };
 
-        pending.RegistrarPagamento(25m, FormaPagamento.Dinheiro, "Parte 1");
-        pending.RegistrarPagamento(25m, FormaPagamento.Cartao, "Parte 2");
-        pending.RegistrarPagamento(50m, FormaPagamento.Pix, "Parte 3");
+        pending.RegisterPayment(25m, PaymentMethod.Cash, "Part 1");
+        pending.RegisterPayment(25m, PaymentMethod.CreditCard, "Part 2");
+        pending.RegisterPayment(50m, PaymentMethod.Pix, "Part 3");
 
-        Assert.Equal(100m, pending.ValorPago);
-        Assert.Equal(0m, pending.SaldoPendente);
-        Assert.Equal(StatusPagamentoPendente.Pago, pending.StatusPagamento);
+        Assert.Equal(100m, pending.AmountPaid);
+        Assert.Equal(0m, pending.PendingBalance);
+        Assert.Equal(PaymentStatus.Paid, pending.PaymentStatus);
         Assert.Equal(3, pending.History.Count);
     }
 
     [Fact]
-    public void PendingPayment_RegistrarPagamento_ExceedsSaldo_ThrowsException()
+    public void PendingPayment_RegisterPayment_ExceedsBalance_ThrowsException()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 80m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago
+            OriginalAmount = 100m,
+            AmountPaid = 80m,
+            PaymentStatus = PaymentStatus.Unpaid
         };
 
-        var ex = Assert.Throws<ArgumentException>(() => pending.RegistrarPagamento(30m, FormaPagamento.Dinheiro));
-        Assert.Contains("excede saldo pendente", ex.Message);
+        var ex = Assert.Throws<ArgumentException>(() => pending.RegisterPayment(30m, PaymentMethod.Cash));
+        Assert.Contains("exceeds pending balance", ex.Message);
     }
 
     [Fact]
-    public void PendingPayment_RegistrarPagamento_ZeroValue_ThrowsException()
+    public void PendingPayment_RegisterPayment_ZeroValue_ThrowsException()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 0m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago
+            OriginalAmount = 100m,
+            AmountPaid = 0m,
+            PaymentStatus = PaymentStatus.Unpaid
         };
 
-        var ex = Assert.Throws<ArgumentException>(() => pending.RegistrarPagamento(0m, FormaPagamento.Dinheiro));
-        Assert.Contains("maior que zero", ex.Message);
+        var ex = Assert.Throws<ArgumentException>(() => pending.RegisterPayment(0m, PaymentMethod.Cash));
+        Assert.Contains("greater than zero", ex.Message);
     }
 
     [Fact]
-    public void PendingPayment_RegistrarPagamento_NegativeValue_ThrowsException()
+    public void PendingPayment_RegisterPayment_NegativeValue_ThrowsException()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 0m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago
+            OriginalAmount = 100m,
+            AmountPaid = 0m,
+            PaymentStatus = PaymentStatus.Unpaid
         };
 
-        var ex = Assert.Throws<ArgumentException>(() => pending.RegistrarPagamento(-10m, FormaPagamento.Dinheiro));
-        Assert.Contains("maior que zero", ex.Message);
+        var ex = Assert.Throws<ArgumentException>(() => pending.RegisterPayment(-10m, PaymentMethod.Cash));
+        Assert.Contains("greater than zero", ex.Message);
     }
 
     [Fact]
-    public void PendingPayment_RegistrarPagamento_AlreadyPaid_ThrowsException()
+    public void PendingPayment_RegisterPayment_AlreadyPaid_ThrowsException()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 100m,
-            StatusPagamento = StatusPagamentoPendente.Pago,
-            DataPagamento = DateTime.Now
+            OriginalAmount = 100m,
+            AmountPaid = 100m,
+            PaymentStatus = PaymentStatus.Paid,
+            PaymentDate = DateTime.Now
         };
 
-        var ex = Assert.Throws<InvalidOperationException>(() => pending.RegistrarPagamento(10m, FormaPagamento.Dinheiro));
-        Assert.Contains("já está quitada", ex.Message);
+        var ex = Assert.Throws<InvalidOperationException>(() => pending.RegisterPayment(10m, PaymentMethod.Cash));
+        Assert.Contains("already paid", ex.Message);
     }
 
     [Fact]
-    public void PendingPayment_Cancelar_NotPaid_SetsStatusToNaoPago()
+    public void PendingPayment_Cancel_NotPaid_SetsStatusToUnpaid()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 30m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago,
+            OriginalAmount = 100m,
+            AmountPaid = 30m,
+            PaymentStatus = PaymentStatus.Unpaid,
             Notes = "Original"
         };
 
-        pending.Cancelar("Cliente desistiu");
+        pending.Cancel("Customer gave up");
 
-        Assert.Equal(StatusPagamentoPendente.NaoPago, pending.StatusPagamento);
-        Assert.Contains("CANCELADA: Cliente desistiu", pending.Notes);
+        Assert.Equal(PaymentStatus.Unpaid, pending.PaymentStatus);
+        Assert.Contains("CANCELLED: Customer gave up", pending.Notes);
         Assert.Contains("Original", pending.Notes);
     }
 
     [Fact]
-    public void PendingPayment_Cancelar_AlreadyPaid_ThrowsException()
+    public void PendingPayment_Cancel_AlreadyPaid_ThrowsException()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 100m,
-            StatusPagamento = StatusPagamentoPendente.Pago,
-            DataPagamento = DateTime.Now
+            OriginalAmount = 100m,
+            AmountPaid = 100m,
+            PaymentStatus = PaymentStatus.Paid,
+            PaymentDate = DateTime.Now
         };
 
-        var ex = Assert.Throws<InvalidOperationException>(() => pending.Cancelar("Tentativa de cancelar"));
-        Assert.Contains("Não é possível cancelar", ex.Message);
+        var ex = Assert.Throws<InvalidOperationException>(() => pending.Cancel("Attempt to cancel"));
+        Assert.Contains("Cannot cancel", ex.Message);
     }
 
     [Fact]
-    public void PendingPayment_Cancelar_WhenPartiallyPaid_ResetsToNotPaid()
+    public void PendingPayment_Cancel_WhenPartiallyPaid_ResetsToNotPaid()
     {
         var pending = new PendingPayment
         {
             Id = 1,
-            ValorOriginal = 100m,
-            ValorPago = 50m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago
+            OriginalAmount = 100m,
+            AmountPaid = 50m,
+            PaymentStatus = PaymentStatus.Unpaid
         };
 
-        pending.Cancelar("Acordo cancelado");
+        pending.Cancel("Agreement cancelled");
 
-        Assert.Equal(StatusPagamentoPendente.NaoPago, pending.StatusPagamento);
-        Assert.Contains("Acordo cancelado", pending.Notes);
+        Assert.Equal(PaymentStatus.Unpaid, pending.PaymentStatus);
+        Assert.Contains("Agreement cancelled", pending.Notes);
     }
 }

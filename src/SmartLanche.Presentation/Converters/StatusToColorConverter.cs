@@ -13,11 +13,11 @@ public class StatusToColorConverter : IValueConverter
         {
             return status switch
             {
-                OrderStatus.Aberto => "#6B7280",
-                OrderStatus.EmPreparacao => "#2563EB",
-                OrderStatus.Pronto => "#F59E0B",
-                OrderStatus.Finalizado => "#16A34A",
-                OrderStatus.Cancelado => "#6B7280",
+                OrderStatus.Open => "#6B7280",
+                OrderStatus.InPreparation => "#2563EB",
+                OrderStatus.Ready => "#F59E0B",
+                OrderStatus.Completed => "#16A34A",
+                OrderStatus.Cancelled => "#6B7280",
                 _ => "#6B7280"
             };
         }

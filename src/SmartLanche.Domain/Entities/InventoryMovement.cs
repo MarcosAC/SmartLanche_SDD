@@ -10,23 +10,23 @@ public class InventoryMovement
 
     public InventoryItem InventoryItem { get; set; } = null!;
 
-    public InventoryMovementType Tipo { get; set; }
+    public InventoryMovementType Type { get; set; }
 
-    public InventoryMovementReason Motivo { get; set; }
+    public InventoryMovementReason Reason { get; set; }
 
-    public decimal Quantidade { get; set; }
+    public decimal Quantity { get; set; }
 
-    public decimal ValorUnitario { get; set; }
+    public decimal UnitPrice { get; set; }
 
-    public decimal ValorTotal => Quantidade * ValorUnitario;
+    public decimal TotalValue => Quantity * UnitPrice;
 
-    public DateTime DataHora { get; set; }
+    public DateTime DateTime { get; set; }
 
     public int? OrderId { get; set; }
 
     public int? ComboId { get; set; }
 
-    public string? Fornecedor { get; set; }
+    public string? Supplier { get; set; }
 
     public string? Notes { get; set; }
 }

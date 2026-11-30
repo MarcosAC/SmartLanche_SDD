@@ -332,26 +332,27 @@ public class ProductServiceTests : IDisposable
                 Name = "X-Burguer",
                 CategoryId = category.Id,
                 Price = 25.50m,
-                InventoryRequest = new CreateInventoryItemRequest(
-                    ProductId: null,
-                    Nome: "Hambúrguer 150g",
-                    QuantidadeAtual: 50,
-                    QuantidadeMinima: 10,
-                    QuantidadeTotalRecebida: 50,
-                    ValorUnitario: 8.50m,
-                    UnidadeMedida: "UN",
-                    Notes: "Estoque inicial"
-                )
+                InventoryRequest = new CreateInventoryItemRequest
+                {
+                    ProductId = null,
+                    Name = "Hambúrguer 150g",
+                    CurrentQuantity = 50,
+                    MinQuantity = 10,
+                    TotalReceivedQuantity = 50,
+                    UnitPrice = 8.50m,
+                    UnitOfMeasure = "UN",
+                    Notes = "Estoque inicial"
+                }
             });
 
         Assert.True(result.Id > 0);
         Assert.Single(_inventoryService.CreatedItems);
         var createdItem = _inventoryService.CreatedItems[0];
         Assert.Equal(result.Id, createdItem.ProductId);
-        Assert.Equal("Hambúrguer 150g", createdItem.Nome);
-        Assert.Equal(50, createdItem.QuantidadeAtual);
-        Assert.Equal(10, createdItem.QuantidadeMinima);
-        Assert.Equal(8.50m, createdItem.ValorUnitario);
+        Assert.Equal("Hambúrguer 150g", createdItem.Name);
+        Assert.Equal(50, createdItem.CurrentQuantity);
+        Assert.Equal(10, createdItem.MinQuantity);
+        Assert.Equal(8.50m, createdItem.UnitPrice);
     }
 
     [Fact]
@@ -383,16 +384,17 @@ public class ProductServiceTests : IDisposable
                     Name = "X-Burguer",
                     CategoryId = category.Id,
                     Price = 25.50m,
-                    InventoryRequest = new CreateInventoryItemRequest(
-                        ProductId: null,
-                        Nome: "Hambúrguer 150g",
-                        QuantidadeAtual: 50,
-                        QuantidadeMinima: 10,
-                        QuantidadeTotalRecebida: 50,
-                        ValorUnitario: -5.00m,
-                        UnidadeMedida: "UN",
-                        Notes: null
-                    )
+                    InventoryRequest = new CreateInventoryItemRequest
+                    {
+                        ProductId = null,
+                        Name = "Hambúrguer 150g",
+                        CurrentQuantity = 50,
+                        MinQuantity = 10,
+                        TotalReceivedQuantity = 50,
+                        UnitPrice = -5.00m,
+                        UnitOfMeasure = "UN",
+                        Notes = null
+                    }
                 }));
     }
 
@@ -408,16 +410,17 @@ public class ProductServiceTests : IDisposable
                     Name = "X-Burguer",
                     CategoryId = category.Id,
                     Price = 25.50m,
-                    InventoryRequest = new CreateInventoryItemRequest(
-                        ProductId: null,
-                        Nome: "Hambúrguer 150g",
-                        QuantidadeAtual: 50,
-                        QuantidadeMinima: -5,
-                        QuantidadeTotalRecebida: 50,
-                        ValorUnitario: 8.50m,
-                        UnidadeMedida: "UN",
-                        Notes: null
-                    )
+                    InventoryRequest = new CreateInventoryItemRequest
+                    {
+                        ProductId = null,
+                        Name = "Hambúrguer 150g",
+                        CurrentQuantity = 50,
+                        MinQuantity = -5,
+                        TotalReceivedQuantity = 50,
+                        UnitPrice = 8.50m,
+                        UnitOfMeasure = "UN",
+                        Notes = null
+                    }
                 }));
     }
 
@@ -562,21 +565,22 @@ public class ProductServiceTests : IDisposable
 
         public Task<InventoryItemDto> CreateAsync(CreateInventoryItemRequest request, CancellationToken cancellationToken = default)
         {
-            var item = new InventoryItemDto(
-                _nextItemId++,
-                request.ProductId,
-                null,
-                request.Nome,
-                request.QuantidadeAtual,
-                request.QuantidadeMinima,
-                request.QuantidadeTotalRecebida,
-                request.ValorUnitario,
-                request.UnidadeMedida,
-                request.Notes,
-                request.QuantidadeAtual <= request.QuantidadeMinima && request.QuantidadeAtual > 0,
-                request.QuantidadeAtual <= 0,
-                request.QuantidadeAtual * request.ValorUnitario
-            );
+            var item = new InventoryItemDto
+            {
+                Id = _nextItemId++,
+                ProductId = request.ProductId,
+                ProductName = null,
+                Name = request.Name,
+                CurrentQuantity = request.CurrentQuantity,
+                MinQuantity = request.MinQuantity,
+                TotalReceivedQuantity = request.TotalReceivedQuantity,
+                UnitPrice = request.UnitPrice,
+                UnitOfMeasure = request.UnitOfMeasure,
+                Notes = request.Notes,
+                IsLowStock = request.CurrentQuantity <= request.MinQuantity && request.CurrentQuantity > 0,
+                IsOutOfStock = request.CurrentQuantity <= 0,
+                TotalValue = request.CurrentQuantity * request.UnitPrice
+            };
             _items.Add(item);
             return Task.FromResult(item);
         }
@@ -586,37 +590,37 @@ public class ProductServiceTests : IDisposable
             throw new NotImplementedException();
         }
 
-        public Task<InventoryMovementDto> RegistrarEntradaAsync(RegistrarEntradaRequest request, CancellationToken cancellationToken = default)
+        public Task<InventoryMovementDto> RegisterEntryAsync(RegisterEntryRequest request, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<InventoryMovementDto> RegistrarSaidaAsync(RegistrarSaidaRequest request, CancellationToken cancellationToken = default)
+        public Task<InventoryMovementDto> RegisterExitAsync(RegisterExitRequest request, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<IReadOnlyList<InventoryItemDto>> GetItensBaixosAsync(CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<InventoryItemDto>> GetLowStockItemsAsync(CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<IReadOnlyList<InventoryItemDto>> GetItensZeradosAsync(CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<InventoryItemDto>> GetOutOfStockItemsAsync(CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task<decimal> GetValorTotalEstoqueAsync(CancellationToken cancellationToken = default)
+        public Task<decimal> GetTotalInventoryValueAsync(CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task BaixaAutomaticaPedidoAsync(int orderId, IReadOnlyList<OrderItem> orderItems, CancellationToken cancellationToken = default)
+        public Task AutomaticOrderDeductionAsync(int orderId, IReadOnlyList<OrderItem> orderItems, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
 
-        public Task EstornarBaixaPedidoAsync(int orderId, CancellationToken cancellationToken = default)
+        public Task RevertOrderDeductionAsync(int orderId, CancellationToken cancellationToken = default)
         {
             throw new NotImplementedException();
         }
