@@ -98,7 +98,7 @@
                            Margin="0,4,0,0"/>
             </StackPanel>
 
-            <StackPanel Grid.Column="1" 
+            <!--<StackPanel Grid.Column="1" 
                         Orientation="Horizontal" 
                         HorizontalAlignment="Right" 
                         VerticalAlignment="Center">
@@ -109,7 +109,7 @@
                         FontSize="12"
                         Content="⟳ Atualizar"
                         IsEnabled="{Binding IsLoading, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=inverse}"/>
-            </StackPanel>
+            </StackPanel>-->
         </Grid>
 
         <!-- Filter Bar (Row 1) -->
