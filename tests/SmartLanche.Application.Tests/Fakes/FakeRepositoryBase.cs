@@ -62,4 +62,11 @@ public abstract class FakeRepositoryBase<TEntity>
         }
         return GetEntityId(entity);
     }
+
+    // Sync version for use in constructors or other sync contexts
+    public TEntity? GetById(int id)
+    {
+        _entities.TryGetValue(id, out var entity);
+        return entity;
+    }
 }

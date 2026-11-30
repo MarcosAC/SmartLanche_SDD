@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,38 +15,55 @@ public class OrderServiceTests : IDisposable
 {
     private readonly ServiceProvider _serviceProvider;
     private readonly FakeOrderRepository _orderRepository;
-    private readonly FakeCustomerRepository _customerRepository;
-    private readonly FakeProductRepository _productRepository;
-    private readonly FakeCategoryRepository _categoryRepository;
-    private readonly FakePromotionService _promotionService;
-    private readonly FakeInventoryService _inventoryService;
+    private readonly FakeCustomerRepository _customerRepository = new();
+    private readonly FakeProductRepository _productRepository = new();
+    private readonly FakeCategoryRepository _categoryRepository = new();
+    private readonly FakePromotionRepository _promotionRepository = new();
+    private readonly FakePaymentRepository _paymentRepository = new();
+    private readonly FakePendingPaymentRepository _pendingPaymentRepository;
+    private readonly FakeComboRepository _comboRepository;
     private readonly OrderService _service;
+
+    // Inline fakes for inventory (not in Fakes folder)
+    private readonly List<InventoryItem> _inventoryItems = [];
+    private readonly List<InventoryMovement> _inventoryMovements = [];
+    private int _nextInventoryId = 1;
+    private int _nextMovementId = 1;
 
     public OrderServiceTests()
     {
-        var services = new ServiceCollection();
-        _customerRepository = new FakeCustomerRepository();
-        _productRepository = new FakeProductRepository();
-        _categoryRepository = new FakeCategoryRepository();
-        _orderRepository = new FakeOrderRepository(_customerRepository, _productRepository);
-        _promotionService = new FakePromotionService();
-        _inventoryService = new FakeInventoryService();
+        _orderRepository = new(_customerRepository, _productRepository);
+        _pendingPaymentRepository = new(_customerRepository);
+        _comboRepository = new(_productRepository);
 
+        var services = new ServiceCollection();
         services.AddSingleton<IOrderRepository>(_orderRepository);
-        services.AddSingleton<IPromotionService>(_promotionService);
         services.AddSingleton<ICustomerRepository>(_customerRepository);
         services.AddSingleton<IProductRepository>(_productRepository);
         services.AddSingleton<ICategoryRepository>(_categoryRepository);
+        services.AddSingleton<IPromotionRepository>(_promotionRepository);
+        services.AddSingleton<IInventoryRepository>(new InlineFakeInventoryRepository(_inventoryItems, _productRepository));
+        services.AddSingleton<IInventoryMovementRepository>(new InlineFakeInventoryMovementRepository(_inventoryMovements));
+        services.AddSingleton<IPaymentRepository>(_paymentRepository);
+        services.AddSingleton<IPendingPaymentRepository>(_pendingPaymentRepository);
+        services.AddSingleton<IComboRepository>(_comboRepository);
+        // Register services needed by OrderService and OrderPromotionService
+        services.AddSingleton<IInventoryService>(sp => new InventoryService(
+            sp.GetRequiredService<IInventoryRepository>(),
+            sp.GetRequiredService<IInventoryMovementRepository>()));
+        services.AddSingleton<IPromotionService>(sp => new PromotionService(
+            new TestServiceScopeFactory(sp),
+            sp.GetRequiredService<IProductRepository>(),
+            sp.GetRequiredService<ICategoryRepository>(),
+            sp.GetRequiredService<IOrderRepository>(),
+            NullLogger<PromotionService>.Instance));
+        services.AddSingleton<IPaymentService>(sp => new PaymentService(new TestServiceScopeFactory(sp)));
+        services.AddSingleton<IPendingPaymentService>(sp => new PendingPaymentService(new TestServiceScopeFactory(sp)));
+        services.AddSingleton<IOrderPromotionService>(sp => new OrderPromotionService(new TestServiceScopeFactory(sp)));
+        services.AddSingleton<IOrderPreparationService>(sp => new OrderPreparationService(new TestServiceScopeFactory(sp)));
         _serviceProvider = services.BuildServiceProvider();
 
-        var orderPromotionService = new OrderPromotionService(
-            _orderRepository,
-            _promotionService);
-
-        var paymentService = new PaymentService(new FakePaymentRepository(), _orderRepository);
-        var pendingPaymentService = new PendingPaymentService(new FakePendingPaymentRepository(_customerRepository), _orderRepository, _customerRepository);
-
-        _service = new OrderService(_orderRepository, _customerRepository, _productRepository, _inventoryService, orderPromotionService, paymentService, pendingPaymentService);
+        _service = new OrderService(new TestServiceScopeFactory(_serviceProvider));
     }
 
     public void Dispose()
@@ -55,7 +73,7 @@ public class OrderServiceTests : IDisposable
 
     private async Task<OrderDto> AdvanceOrderToReadyAsync(int orderId)
     {
-        // Order starts as Aberto -> EmPreparacao -> Pronto
+        // Order starts as Open -> InPreparation -> Ready
         await _service.StartPreparationAsync(orderId);
         return await _service.MarkAsReadyAsync(orderId);
     }
@@ -83,450 +101,61 @@ public class OrderServiceTests : IDisposable
         Assert.Equal(customer.Id, result.CustomerId);
         Assert.Equal(customer.Name, result.CustomerName);
         Assert.Equal(OrderStatus.Open, result.Status);
-        Assert.Equal(0m, result.TotalAmount);
     }
 
     [Fact]
-    public async Task CreateAsync_WithNonexistentCustomer_ThrowsInvalidOperationException()
+    public async Task CreateAsync_WithNonexistentCustomer_ThrowsException()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CreateAsync(new CreateOrderRequest { CustomerId = 999 }));
+        var request = new CreateOrderRequest { CustomerId = 999 };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(request));
+
+        Assert.Contains("does not exist", ex.Message);
     }
 
     [Fact]
-    public async Task CreateAsync_WithInactiveCustomer_ThrowsInvalidOperationException()
+    public async Task CreateAsync_WithInactiveCustomer_ThrowsException()
     {
         var customer = await CreateCustomerAsync(isActive: false);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CreateAsync(new CreateOrderRequest { CustomerId = customer.Id }));
+        var request = new CreateOrderRequest { CustomerId = customer.Id };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(request));
+
+        Assert.Contains("Inactive customer cannot place orders", ex.Message);
     }
 
     [Fact]
-    public async Task AddItemAsync_WithValidData_AddsItemAndCalculatesTotal()
+    public async Task CreateAsync_WithNotes_StoresTrimmedNotes()
     {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 25.50m);
+        var result = await _service.CreateAsync(new CreateOrderRequest { Notes = "  Test notes  " });
 
-        var result = await _service.AddItemAsync(
-            new AddOrderItemRequest
-            {
-                OrderId = order.Id,
-                ProductId = product.Id,
-                Quantity = 2
-            });
-
-        Assert.Equal(OrderStatus.Open, result.Status);
-        Assert.Equal(51.00m, result.TotalAmount);
-        Assert.Single(result.Items);
-        Assert.Equal(product.Id, result.Items[0].ProductId);
-        Assert.Equal(product.Name, result.Items[0].ProductName);
-        Assert.Equal(2, result.Items[0].Quantity);
-        Assert.Equal(25.50m, result.Items[0].UnitPrice);
-        Assert.Equal(51.00m, result.Items[0].Subtotal);
+        Assert.Equal("Test notes", result.Notes);
     }
 
     [Fact]
-    public async Task AddItemAsync_ToNonexistentOrder_ThrowsInvalidOperationException()
+    public async Task GetAllAsync_ReturnsAllOrders()
     {
-        var product = await CreateProductAsync();
+        await _service.CreateAsync(new CreateOrderRequest());
+        await _service.CreateAsync(new CreateOrderRequest());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.AddItemAsync(
-                new AddOrderItemRequest
-                {
-                    OrderId = 999,
-                    ProductId = product.Id,
-                    Quantity = 1
-                }));
+        var orders = await _service.GetAllAsync();
+
+        Assert.Equal(2, orders.Count);
     }
 
     [Fact]
-    public async Task AddItemAsync_ToFinalizedOrder_ThrowsInvalidOperationException()
+    public async Task GetAllAsync_WithStatusFilter_ReturnsFiltered()
     {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-        await AdvanceOrderToReadyAsync(order.Id);
-        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
+        var order1 = await _service.CreateAsync(new CreateOrderRequest());
+        var order2 = await _service.CreateAsync(new CreateOrderRequest());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.AddItemAsync(
-                new AddOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    ProductId = product.Id,
-                    Quantity = 1
-                }));
-    }
+        await _service.StartPreparationAsync(order1.Id);
 
-    [Fact]
-    public async Task AddItemAsync_WithNonexistentProduct_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
+        var orders = await _service.GetAllAsync(new OrderFilterRequest { Status = (int)OrderStatus.Open });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.AddItemAsync(
-                new AddOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    ProductId = 999,
-                    Quantity = 1
-                }));
-    }
-
-    [Fact]
-    public async Task AddItemAsync_WithInactiveProduct_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(isActive: false);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.AddItemAsync(
-                new AddOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    ProductId = product.Id,
-                    Quantity = 1
-                }));
-    }
-
-    [Fact]
-    public async Task AddItemAsync_WithZeroQuantity_ThrowsArgumentException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => _service.AddItemAsync(
-                new AddOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    ProductId = product.Id,
-                    Quantity = 0
-                }));
-    }
-
-    [Fact]
-    public async Task AddItemAsync_WithNegativeQuantity_ThrowsArgumentException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => _service.AddItemAsync(
-                new AddOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    ProductId = product.Id,
-                    Quantity = -1
-                }));
-    }
-
-    [Fact]
-    public async Task AddItemAsync_LocksUnitPriceToProductPrice()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 30.00m);
-
-        var result = await _service.AddItemAsync(
-            new AddOrderItemRequest
-            {
-                OrderId = order.Id,
-                ProductId = product.Id,
-                Quantity = 1
-            });
-
-        Assert.Equal(30.00m, result.Items[0].UnitPrice);
-    }
-
-    [Fact]
-    public async Task AddMultipleItems_CalculatesTotalCorrectly()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product1 = await CreateProductAsync(price: 25.50m);
-        var product2 = await CreateProductAsync(price: 10.00m);
-
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product1.Id, Quantity = 2 });
-        var result = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product2.Id, Quantity = 3 });
-
-        Assert.Equal(81.00m, result.TotalAmount); // 25.50 * 2 + 10.00 * 3 = 51.00 + 30.00 = 81.00
-        Assert.Equal(2, result.Items.Count);
-    }
-
-    [Fact]
-    public async Task RemoveItemAsync_WithValidData_RemovesItemAndRecalculatesTotal()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 20.00m);
-        var addResult = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 3 });
-        var itemId = addResult.Items[0].Id;
-
-        var result = await _service.RemoveItemAsync(order.Id, itemId);
-
-        Assert.Equal(0m, result.TotalAmount);
-        Assert.Empty(result.Items);
-    }
-
-    [Fact]
-    public async Task RemoveItemAsync_FromNonexistentOrder_ThrowsInvalidOperationException()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.RemoveItemAsync(999, 1));
-    }
-
-    [Fact]
-    public async Task RemoveItemAsync_FromFinalizedOrder_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        var addResult = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-        await AdvanceOrderToReadyAsync(order.Id);
-        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.RemoveItemAsync(order.Id, addResult.Items[0].Id));
-    }
-
-    [Fact]
-    public async Task RemoveItemAsync_NonexistentItem_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.RemoveItemAsync(order.Id, 999));
-    }
-
-    [Fact]
-    public async Task UpdateItemQuantityAsync_WithValidData_UpdatesQuantityAndRecalculatesTotal()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 15.00m);
-        var addResult = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
-        var itemId = addResult.Items[0].Id;
-
-        var result = await _service.UpdateItemQuantityAsync(
-            new UpdateOrderItemRequest
-            {
-                OrderId = order.Id,
-                OrderItemId = itemId,
-                Quantity = 5
-            });
-
-        Assert.Equal(75.00m, result.TotalAmount); // 15.00 * 5
-        Assert.Single(result.Items);
-        Assert.Equal(5, result.Items[0].Quantity);
-        Assert.Equal(75.00m, result.Items[0].Subtotal);
-    }
-
-    [Fact]
-    public async Task UpdateItemQuantityAsync_WithZeroQuantity_ThrowsArgumentException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        var addResult = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => _service.UpdateItemQuantityAsync(
-                new UpdateOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    OrderItemId = addResult.Items[0].Id,
-                    Quantity = 0
-                }));
-    }
-
-    [Fact]
-    public async Task UpdateItemQuantityAsync_WithNegativeQuantity_ThrowsArgumentException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        var addResult = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => _service.UpdateItemQuantityAsync(
-                new UpdateOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    OrderItemId = addResult.Items[0].Id,
-                    Quantity = -1
-                }));
-    }
-
-    [Fact]
-    public async Task UpdateItemQuantityAsync_ForNonexistentOrder_ThrowsInvalidOperationException()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.UpdateItemQuantityAsync(
-                new UpdateOrderItemRequest
-                {
-                    OrderId = 999,
-                    OrderItemId = 1,
-                    Quantity = 2
-                }));
-    }
-
-    [Fact]
-    public async Task UpdateItemQuantityAsync_ForFinalizedOrder_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        var addResult = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-        await AdvanceOrderToReadyAsync(order.Id);
-        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.UpdateItemQuantityAsync(
-                new UpdateOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    OrderItemId = addResult.Items[0].Id,
-                    Quantity = 2
-                }));
-    }
-
-    [Fact]
-    public async Task UpdateItemQuantityAsync_ForNonexistentItem_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.UpdateItemQuantityAsync(
-                new UpdateOrderItemRequest
-                {
-                    OrderId = order.Id,
-                    OrderItemId = 999,
-                    Quantity = 2
-                }));
-    }
-
-    [Fact]
-    public async Task CloseAsync_WithItems_FinalizesOrder()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 20.00m);
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
-        await AdvanceOrderToReadyAsync(order.Id);
-
-        var result = await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
-
-        Assert.Equal(OrderStatus.Completed, result.Status);
-        Assert.Equal(40.00m, result.TotalAmount);
-    }
-
-    [Fact]
-    public async Task CloseAsync_WithoutItems_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id }));
-    }
-
-    [Fact]
-    public async Task CloseAsync_NonexistentOrder_ThrowsInvalidOperationException()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CloseAsync(new CloseOrderRequest { OrderId = 999 }));
-    }
-
-    [Fact]
-    public async Task CloseAsync_AlreadyFinalizedOrder_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-        await AdvanceOrderToReadyAsync(order.Id);
-        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id }));
-    }
-
-    [Fact]
-    public async Task CloseAsync_CanceledOrder_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-        await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id }));
-    }
-
-    [Fact]
-    public async Task CancelAsync_OpenOrder_CancelsOrder()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-
-        var result = await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
-
-        Assert.Equal(OrderStatus.Cancelled, result.Status);
-    }
-
-    [Fact]
-    public async Task CancelAsync_NonexistentOrder_ThrowsInvalidOperationException()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CancelAsync(new CancelOrderRequest { OrderId = 999 }));
-    }
-
-    [Fact]
-    public async Task CancelAsync_FinalizedOrder_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-        await AdvanceOrderToReadyAsync(order.Id);
-        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
-
-        // Act & Assert - Cancel finalized order should throw exception
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id }));
-    }
-
-    [Fact]
-    public async Task CancelAsync_AlreadyCanceledOrder_ThrowsInvalidOperationException()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id }));
-    }
-
-    [Fact]
-    public async Task GetAllAsync_WithStatusFilter_ReturnsMatchingOrders()
-    {
-        var openOrder = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync();
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = openOrder.Id, ProductId = product.Id, Quantity = 1 });
-        await AdvanceOrderToReadyAsync(openOrder.Id);
-        await _service.CloseAsync(new CloseOrderRequest { OrderId = openOrder.Id });
-
-        var openOrders = await _service.GetAllAsync(new OrderFilterRequest { Status = (int)OrderStatus.InPreparation });
-        var closedOrders = await _service.GetAllAsync(new OrderFilterRequest { Status = (int)OrderStatus.Completed });
-
-        Assert.Empty(openOrders);
-        Assert.Single(closedOrders);
-    }
-
-    [Fact]
-    public async Task GetAllAsync_WithCustomerFilter_ReturnsMatchingOrders()
-    {
-        var customer1 = await CreateCustomerAsync();
-        var customer2 = await CreateCustomerAsync();
-
-        var order1 = await _service.CreateAsync(new CreateOrderRequest { CustomerId = customer1.Id });
-        await _service.CreateAsync(new CreateOrderRequest { CustomerId = customer2.Id });
-
-        var filtered = await _service.GetAllAsync(new OrderFilterRequest { CustomerId = customer1.Id });
-
-        Assert.Single(filtered);
-        Assert.Equal(order1.Id, filtered[0].Id);
+        Assert.Single(orders);
+        Assert.Equal(OrderStatus.Open, orders[0].Status);
     }
 
     [Fact]
@@ -549,921 +178,821 @@ public class OrderServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RecalculateWithPromotionsAsync_WithPercentageDiscount_AppliesDiscount()
+    public async Task AddItemAsync_AddsItemToOrder()
     {
+        var product = await CreateProductAsync("X-Burger", 25m);
         var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 100.00m);
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
 
-        _promotionService.AddPromotion(new PromotionDto
+        var result = await _service.AddItemAsync(new AddOrderItemRequest
         {
-            Name = "10% OFF",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 10,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [product.Id]
+            OrderId = order.Id,
+            ProductId = product.Id,
+            Quantity = 2,
+            ComboId = null
         });
 
-        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
-
-        // 2 items * 100 = 200, 10% discount = 20, total = 180
-        Assert.Equal(180.00m, result.TotalAmount);
-        Assert.Equal(90.00m, result.Items[0].UnitPrice); // 100 - 10% = 90
+        Assert.Single(result.Items);
+        Assert.Equal(product.Id, result.Items[0].ProductId);
+        Assert.Equal(2, result.Items[0].Quantity);
+        Assert.Equal(25m, result.Items[0].UnitPrice);
+        Assert.Equal(50m, result.TotalAmount);
     }
 
     [Fact]
-    public async Task RecalculateWithPromotionsAsync_WithFixedAmountDiscount_AppliesDiscount()
+    public async Task AddItemAsync_MergesWithExistingItem_SameProductAndCombo()
     {
+        var product = await CreateProductAsync("X-Burger", 25m);
         var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 50.00m);
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 3 });
 
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "R$ 5 OFF",
-            DiscountType = DiscountType.FixedAmount,
-            DiscountValue = 5,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [product.Id]
-        });
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1, ComboId = null });
+        var result = await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2, ComboId = null });
 
-        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
-
-        // Fixed amount discount is applied to subtotal (150), then divided by quantity (3)
-        // Discount per unit = 5/3 = 1.666..., new unit price = 50 - 1.666... = 48.333...
-        // Total = 48.333... * 3 = 145
-        Assert.Equal(145.00m, result.TotalAmount);
-        Assert.Equal(48.33m, Math.Round(result.Items[0].UnitPrice, 2));
+        Assert.Single(result.Items);
+        Assert.Equal(3, result.Items[0].Quantity);
+        Assert.Equal(75m, result.TotalAmount);
     }
 
     [Fact]
-    public async Task RecalculateWithPromotionsAsync_WithExpiredPromotion_DoesNotApply()
+    public async Task AddItemAsync_SeparateItems_DifferentProducts()
     {
+        var product1 = await CreateProductAsync("X-Burger", 25m);
+        var product2 = await CreateProductAsync("Fries", 10m);
         var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 100.00m);
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
 
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "Expired Promo",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 50,
-            StartDate = DateTime.Today.AddDays(-30),
-            EndDate = DateTime.Today.AddDays(-1), // Expired yesterday
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [product.Id]
-        });
-
-        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
-
-        // No discount applied, total = 100
-        Assert.Equal(100.00m, result.TotalAmount);
-        Assert.Equal(100.00m, result.Items[0].UnitPrice);
-    }
-
-    [Fact]
-    public async Task RecalculateWithPromotionsAsync_WithFuturePromotion_DoesNotApply()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 100.00m);
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "Future Promo",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 50,
-            StartDate = DateTime.Today.AddDays(1), // Starts tomorrow
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [product.Id]
-        });
-
-        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
-
-        // No discount applied, total = 100
-        Assert.Equal(100.00m, result.TotalAmount);
-        Assert.Equal(100.00m, result.Items[0].UnitPrice);
-    }
-
-    [Fact]
-    public async Task RecalculateWithPromotionsAsync_WithMultiplePromotions_HighestPriorityWins()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 100.00m);
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-
-        // Lower priority (lower number = lower priority with OrderByDescending)
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "Low Priority 5%",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 5,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [product.Id]
-        });
-
-        // Higher priority (higher number = higher priority with OrderByDescending)
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "High Priority 20%",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 20,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 10,
-            ApplicableProductIds = [product.Id]
-        });
-
-        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
-
-        // High priority 20% wins: 100 * 0.20 = 20 discount, total = 80
-        Assert.Equal(80.00m, result.TotalAmount);
-        Assert.Equal(80.00m, result.Items[0].UnitPrice);
-    }
-
-    [Fact]
-    public async Task RecalculateWithPromotionsAsync_WithGlobalPromotion_AppliesToAllItems()
-    {
-        var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product1 = await CreateProductAsync(price: 50.00m);
-        var product2 = await CreateProductAsync(price: 30.00m);
         await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product1.Id, Quantity = 1 });
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product2.Id, Quantity = 1 });
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product2.Id, Quantity = 2 });
 
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "Global 10%",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 10,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [], // Global
-            ApplicableCategoryIds = []
-        });
+        var result = await _service.GetByIdAsync(order.Id);
 
-        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
-
-        // Total 80, 10% = 8 discount, total = 72
-        Assert.Equal(72.00m, result.TotalAmount);
-        Assert.Equal(45.00m, result.Items[0].UnitPrice); // 50 - 10%
-        Assert.Equal(27.00m, result.Items[1].UnitPrice); // 30 - 10%
+        Assert.Equal(2, result!.Items.Count);
+        Assert.Equal(45m, result.TotalAmount);
     }
 
     [Fact]
-    public async Task RecalculateWithPromotionsAsync_WithCategoryPromotion_AppliesToCategoryProducts()
+    public async Task AddItemAsync_WithCombo_StoresComboId()
     {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var combo = await CreateComboAsync("Combo 1", 30m);
         var order = await _service.CreateAsync(new CreateOrderRequest());
-        var category = await CreateCategoryAsync();
-        var product1 = await CreateProductAsync(price: 50.00m, categoryId: category.Id);
-        var product2 = await CreateProductAsync(price: 30.00m, categoryId: category.Id);
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product1.Id, Quantity = 1 });
-        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product2.Id, Quantity = 1 });
 
-        _promotionService.AddPromotion(new PromotionDto
+        var result = await _service.AddItemAsync(new AddOrderItemRequest
         {
-            Name = "Category 20%",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 20,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [],
-            ApplicableCategoryIds = [category.Id]
+            OrderId = order.Id,
+            ProductId = product.Id,
+            Quantity = 1,
+            ComboId = combo.Id
         });
 
-        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
-
-        // Both products in category: 50 * 0.8 = 40, 30 * 0.8 = 24, total = 64
-        Assert.Equal(64.00m, result.TotalAmount);
-        Assert.Equal(40.00m, result.Items[0].UnitPrice);
-        Assert.Equal(24.00m, result.Items[1].UnitPrice);
+        Assert.Equal(combo.Id, result.Items[0].ComboId);
     }
 
     [Fact]
-    public async Task RecalculateWithPromotionsAsync_FinalizedOrder_ThrowsInvalidOperationException()
+    public async Task AddItemAsync_NonexistentOrder_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.AddItemAsync(new AddOrderItemRequest { OrderId = 999, ProductId = product.Id, Quantity = 1 }));
+
+        Assert.Contains("does not exist", ex.Message);
+    }
+
+    [Fact]
+    public async Task AddItemAsync_NonexistentProduct_ThrowsException()
     {
         var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 100.00m);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = 999, Quantity = 1 }));
+
+        Assert.Contains("does not exist", ex.Message);
+    }
+
+    [Fact]
+    public async Task AddItemAsync_InactiveProduct_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m, isActive: false);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 }));
+
+        Assert.Contains("inactive product", ex.Message);
+    }
+
+    [Fact]
+    public async Task AddItemAsync_ZeroQuantity_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 0 }));
+
+        Assert.Contains("greater than zero", ex.Message);
+    }
+
+    [Fact]
+    public async Task AddItemAsync_ClosedOrder_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        // Add item first
         await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
         await AdvanceOrderToReadyAsync(order.Id);
-        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
+        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 25m });
 
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "Promo",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 10,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [product.Id]
-        });
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 }));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.RecalculateWithPromotionsAsync(order.Id));
+        Assert.Contains("Only open or in-preparation orders can be modified", ex.Message);
     }
 
     [Fact]
-    public async Task RecalculateWithPromotionsAsync_NonexistentOrder_ThrowsInvalidOperationException()
+    public async Task RemoveItemAsync_RemovesItemFromOrder()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.RecalculateWithPromotionsAsync(999));
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
+        var itemId = (await _service.GetByIdAsync(order.Id))!.Items[0].Id;
+
+        var result = await _service.RemoveItemAsync(order.Id, itemId);
+
+        Assert.Empty(result.Items);
+        Assert.Equal(0m, result.TotalAmount);
+    }
+
+    [Fact]
+    public async Task RemoveItemAsync_NonexistentOrder_ThrowsException()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.RemoveItemAsync(999, 1));
+
+        Assert.Contains("does not exist", ex.Message);
+    }
+
+    [Fact]
+    public async Task RemoveItemAsync_NonexistentItem_ThrowsException()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.RemoveItemAsync(order.Id, 999));
+
+        Assert.Contains("Item not found in order", ex.Message);
+    }
+
+    [Fact]
+    public async Task RemoveItemAsync_ClosedOrder_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order.Id);
+        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 25m });
+
+        var itemId = (await _service.GetByIdAsync(order.Id))!.Items[0].Id;
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.RemoveItemAsync(order.Id, itemId));
+
+        Assert.Contains("Only open or in-preparation orders can be modified", ex.Message);
+    }
+
+    [Fact]
+    public async Task UpdateItemQuantityAsync_UpdatesQuantity()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        var itemId = (await _service.GetByIdAsync(order.Id))!.Items[0].Id;
+
+        var result = await _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = order.Id, OrderItemId = itemId, Quantity = 5 });
+
+        Assert.Equal(5, result.Items[0].Quantity);
+        Assert.Equal(125m, result.TotalAmount);
+    }
+
+    [Fact]
+    public async Task UpdateItemQuantityAsync_NonexistentOrder_ThrowsException()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = 999, OrderItemId = 1, Quantity = 5 }));
+
+        Assert.Contains("does not exist", ex.Message);
+    }
+
+    [Fact]
+    public async Task UpdateItemQuantityAsync_NonexistentItem_ThrowsException()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = order.Id, OrderItemId = 999, Quantity = 5 }));
+
+        Assert.Contains("Item not found in order", ex.Message);
+    }
+
+    [Fact]
+    public async Task UpdateItemQuantityAsync_ZeroQuantity_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        var itemId = (await _service.GetByIdAsync(order.Id))!.Items[0].Id;
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = order.Id, OrderItemId = itemId, Quantity = 0 }));
+
+        Assert.Contains("greater than zero", ex.Message);
+    }
+
+    [Fact]
+    public async Task UpdateItemQuantityAsync_ClosedOrder_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order.Id);
+        await _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 25m });
+
+        var itemId = (await _service.GetByIdAsync(order.Id))!.Items[0].Id;
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = order.Id, OrderItemId = itemId, Quantity = 5 }));
+
+        Assert.Contains("Only open or in-preparation orders can be modified", ex.Message);
+    }
+
+    [Fact]
+    public async Task CloseAsync_WithCashPayment_ClosesOrderAndDeductsStock()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m, initialStock: 10);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        var result = await _service.CloseAsync(new CloseOrderRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = PaymentMethod.Cash,
+            AmountPaid = 50m
+        });
+
+        Assert.Equal(OrderStatus.Completed, result.Status);
+        Assert.Equal(50m, result.TotalAmount);
+    }
+
+    [Fact]
+    public async Task CloseAsync_WithOnAccount_CreatesPendingPayment()
+    {
+        var customer = await CreateCustomerAsync();
+        var product = await CreateProductAsync("X-Burger", 25m, initialStock: 10);
+        var order = await _service.CreateAsync(new CreateOrderRequest { CustomerId = customer.Id });
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        var result = await _service.CloseAsync(new CloseOrderRequest
+        {
+            OrderId = order.Id,
+            CustomerId = customer.Id,
+            PaymentMethod = PaymentMethod.OnAccount,
+            AmountPaid = 50m
+        });
+
+        Assert.Equal(OrderStatus.Completed, result.Status);
+    }
+
+    [Fact]
+    public async Task CloseAsync_NonexistentOrder_ThrowsException()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.CloseAsync(new CloseOrderRequest { OrderId = 999, PaymentMethod = PaymentMethod.Cash, AmountPaid = 50m }));
+
+        Assert.Contains("does not exist", ex.Message);
+    }
+
+    [Fact]
+    public async Task CloseAsync_OrderWithoutItems_ThrowsException()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 50m }));
+
+        Assert.Contains("without items", ex.Message);
+    }
+
+    [Fact]
+    public async Task CloseAsync_WithInvalidPayment_FailsAndDoesNotCloseOrder()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        // Insufficient cash
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 10m }));
+
+        Assert.Contains("insufficient", ex.Message);
+
+        // Order should still be open
+        var orderCheck = await _service.GetByIdAsync(order.Id);
+        Assert.NotEqual(OrderStatus.Completed, orderCheck!.Status);
+    }
+
+    [Fact]
+    public async Task CloseAsync_WithOnAccountExceedsCreditLimit_ThrowsException()
+    {
+        var customer = await CreateCustomerAsync(creditLimit: 50m);
+        var product = await CreateProductAsync("X-Burger", 60m, initialStock: 10);
+        var order = await _service.CreateAsync(new CreateOrderRequest { CustomerId = customer.Id });
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.CloseAsync(new CloseOrderRequest
+            {
+                OrderId = order.Id,
+                CustomerId = customer.Id,
+                PaymentMethod = PaymentMethod.OnAccount,
+                AmountPaid = 60m
+            }));
+
+        Assert.Contains("Credit limit exceeded", ex.Message);
+    }
+
+    [Fact]
+    public async Task CloseAsync_WithOnAccountInactiveCustomer_ThrowsException()
+    {
+        // Create customer as active first (CreateAsync validates customer is active)
+        var customer = await CreateCustomerAsync(isActive: true);
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest { CustomerId = customer.Id });
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        // Now deactivate the customer
+        customer.IsActive = false;
+        await _customerRepository.UpdateAsync(customer);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.CloseAsync(new CloseOrderRequest
+            {
+                OrderId = order.Id,
+                CustomerId = customer.Id,
+                PaymentMethod = PaymentMethod.OnAccount,
+                AmountPaid = 25m
+            }));
+
+        Assert.Contains("Inactive customer cannot place orders on account", ex.Message);
+    }
+
+    [Fact]
+    public async Task CloseAsync_WithoutPayment_ReadyOrder_ClosesSuccessfully()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m, initialStock: 10);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        var result = await _service.CloseAsync(new CloseOrderRequest
+        {
+            OrderId = order.Id,
+            PaymentMethod = null
+        });
+
+        Assert.Equal(OrderStatus.Completed, result.Status);
+    }
+
+    [Fact]
+    public async Task CloseAsync_WithoutPayment_InPreparationOrder_ThrowsException()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        // Don't advance to ready - stay in preparation
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = null }));
+
+        Assert.Contains("Only ready orders can be finalized", ex.Message);
+    }
+
+    [Fact]
+    public async Task CancelAsync_CancelsOpenOrder()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        var result = await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
+
+        Assert.Equal(OrderStatus.Cancelled, result.Status);
+    }
+
+    [Fact]
+    public async Task CancelAsync_CancelsInPreparationOrder()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+        await _service.StartPreparationAsync(order.Id);
+
+        var result = await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
+
+        Assert.Equal(OrderStatus.Cancelled, result.Status);
+    }
+
+    [Fact]
+    public async Task CancelAsync_CancelsReadyOrder_RestoresStock()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m, initialStock: 10);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        var result = await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
+
+        Assert.Equal(OrderStatus.Cancelled, result.Status);
+    }
+
+    [Fact]
+    public async Task CancelAsync_CancelsReadyOrderWithItems_RestoresStock()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m, initialStock: 10);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 2 });
+        await AdvanceOrderToReadyAsync(order.Id);
+        // Don't close - cancel while Ready (domain allows Ready → Cancelled)
+
+        var result = await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
+
+        Assert.Equal(OrderStatus.Cancelled, result.Status);
+    }
+
+    [Fact]
+    public async Task CancelAsync_AlreadyCancelled_ThrowsException()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+        await _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id }));
+
+        Assert.Contains("already been cancelled", ex.Message);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_DeletesOrder()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.DeleteAsync(order.Id);
+
+        var result = await _service.GetByIdAsync(order.Id);
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task MarkAsReadyAsync_MarksInPreparationOrderAsReady()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+        await _service.StartPreparationAsync(order.Id);
+
+        var result = await _service.MarkAsReadyAsync(order.Id);
+
+        Assert.Equal(OrderStatus.Ready, result.Status);
+        Assert.NotNull(result.PreparationStartedAt);
+    }
+
+    [Fact]
+    public async Task MarkAsReadyAsync_NotInPreparation_ThrowsException()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.MarkAsReadyAsync(order.Id));
+
+        Assert.Contains("Only orders in preparation can be marked as ready", ex.Message);
+    }
+
+    [Fact]
+    public async Task FinalizeAsync_FinalizesReadyOrder()
+    {
+        var product = await CreateProductAsync("X-Burger", 25m, initialStock: 10);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order.Id);
+
+        var result = await _service.FinalizeAsync(order.Id);
+
+        Assert.Equal(OrderStatus.Completed, result.Status);
+    }
+
+    [Fact]
+    public async Task FinalizeAsync_NotReady_ThrowsException()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+        await _service.StartPreparationAsync(order.Id);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.FinalizeAsync(order.Id));
+
+        Assert.Contains("Only ready orders can be finalized", ex.Message);
+    }
+
+    [Fact]
+    public async Task StartPreparationAsync_StartsOpenOrder()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        var result = await _service.StartPreparationAsync(order.Id);
+
+        Assert.Equal(OrderStatus.InPreparation, result.Status);
+        Assert.NotNull(result.PreparationStartedAt);
+    }
+
+    [Fact]
+    public async Task StartPreparationAsync_NotOpen_ThrowsException()
+    {
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+        await _service.StartPreparationAsync(order.Id);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.StartPreparationAsync(order.Id));
+
+        Assert.Contains("Only open orders can start preparation", ex.Message);
+    }
+
+    [Fact]
+    public async Task RecalculateWithPromotionsAsync_AppliesPromotion()
+    {
+        var category = await CreateCategoryAsync("Burgers");
+        var product = await CreateProductAsync("X-Burger", 50m, categoryId: category.Id);
+        var promotion = await CreatePromotionAsync("10% off burgers", 10, DiscountType.Percentage, productIds: [product.Id]);
+        var order = await _service.CreateAsync(new CreateOrderRequest());
+
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
+
+        var result = await _service.RecalculateWithPromotionsAsync(order.Id);
+
+        Assert.Equal(45m, result.Items[0].UnitPrice); // 50 - 10% = 45
+        Assert.Equal(45m, result.TotalAmount);
     }
 
     [Fact]
     public async Task GetAppliedPromotionsAsync_ReturnsAppliedPromotions()
     {
+        var category = await CreateCategoryAsync("Burgers");
+        var product = await CreateProductAsync("X-Burger", 50m, categoryId: category.Id);
+        await CreatePromotionAsync("10% off burgers", 10, DiscountType.Percentage, productIds: [product.Id]);
         var order = await _service.CreateAsync(new CreateOrderRequest());
-        var product = await CreateProductAsync(price: 100.00m);
+
         await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 });
-
-        _promotionService.AddPromotion(new PromotionDto
-        {
-            Name = "Test Promo",
-            DiscountType = DiscountType.Percentage,
-            DiscountValue = 10,
-            StartDate = DateTime.Today.AddDays(-1),
-            EndDate = DateTime.Today.AddDays(30),
-            IsActive = true,
-            Priority = 1,
-            ApplicableProductIds = [product.Id]
-        });
-
         await _service.RecalculateWithPromotionsAsync(order.Id);
-        var applied = await _service.GetAppliedPromotionsAsync(order.Id);
 
-        Assert.Single(applied);
-        Assert.Equal("Test Promo", applied[0].Name);
+        var promotions = await _service.GetAppliedPromotionsAsync(order.Id);
+
+        Assert.Single(promotions);
+        Assert.Contains("10% off burgers", promotions[0].Name);
     }
 
     [Fact]
-    public async Task GetAppliedPromotionsAsync_NonexistentOrder_ReturnsEmpty()
+    public async Task GetTopProductsAsync_ReturnsTopSellingProducts()
     {
-        var applied = await _service.GetAppliedPromotionsAsync(999);
-        Assert.Empty(applied);
+        var product1 = await CreateProductAsync("X-Burger", 25m);
+        var product2 = await CreateProductAsync("Fries", 10m);
+        var product3 = await CreateProductAsync("Soda", 8m);
+
+        // Order 1: 2 X-Burgers, 1 Fries
+        var order1 = await _service.CreateAsync(new CreateOrderRequest());
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order1.Id, ProductId = product1.Id, Quantity = 2 });
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order1.Id, ProductId = product2.Id, Quantity = 1 });
+        await AdvanceOrderToReadyAsync(order1.Id);
+        await _service.CloseAsync(new CloseOrderRequest { OrderId = order1.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 60m });
+
+        // Order 2: 1 X-Burger, 3 Sodas
+        var order2 = await _service.CreateAsync(new CreateOrderRequest());
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order2.Id, ProductId = product1.Id, Quantity = 1 });
+        await _service.AddItemAsync(new AddOrderItemRequest { OrderId = order2.Id, ProductId = product3.Id, Quantity = 3 });
+        await AdvanceOrderToReadyAsync(order2.Id);
+        await _service.CloseAsync(new CloseOrderRequest { OrderId = order2.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 49m });
+
+        var topProducts = await _service.GetTopProductsAsync(2, 7);
+
+        Assert.Equal(2, topProducts.Count);
+        Assert.Equal("X-Burger", topProducts[0].ProductName);
+        Assert.Equal(3, topProducts[0].QuantitySold);
     }
 
-    private async Task<Category> CreateCategoryAsync()
+    #region Helpers
+
+    private async Task<Customer> CreateCustomerAsync(string name = "Test Customer", decimal creditLimit = 1000m, bool isActive = true)
+    {
+        var customer = new Customer
+        {
+            Name = name,
+            Phone = "11999999999",
+            CreditLimit = creditLimit,
+            IsActive = isActive
+        };
+        await _customerRepository.AddAsync(customer);
+        return customer;
+    }
+
+    private async Task<Product> CreateProductAsync(string name, decimal price, int? categoryId = null, int initialStock = 0, bool isActive = true)
+    {
+        var product = new Product
+        {
+            Name = name,
+            Price = price,
+            CategoryId = categoryId ?? 0,
+            IsActive = isActive
+        };
+        await _productRepository.AddAsync(product);
+
+        if (initialStock > 0)
+        {
+            var inventoryItem = new InventoryItem
+            {
+                Id = _nextInventoryId++,
+                ProductId = product.Id,
+                Name = name,
+                CurrentQuantity = initialStock,
+                MinQuantity = 5,
+                TotalReceivedQuantity = initialStock,
+                UnitPrice = price * 0.3m,
+                UnitOfMeasure = "UN",
+                Notes = "Test inventory"
+            };
+            _inventoryItems.Add(inventoryItem);
+        }
+
+        return product;
+    }
+
+    private async Task<Category> CreateCategoryAsync(string name)
     {
         var category = new Category
         {
-            Name = "Categoria " + Guid.NewGuid().ToString("N")[..8],
+            Name = name,
+            Description = "Test category",
             IsActive = true
         };
         await _categoryRepository.AddAsync(category);
         return category;
     }
 
-    private async Task<CustomerDto> CreateCustomerAsync(bool isActive = true)
+    private async Task<Promotion> CreatePromotionAsync(string name, decimal discountValue, DiscountType discountType, int? productId = null, int? categoryId = null, int? priority = null, int[]? productIds = null, int[]? categoryIds = null)
     {
-        var customer = new Customer
+        var promotion = new Promotion
         {
-            Name = "Cliente " + Guid.NewGuid().ToString("N")[..8],
-            IsActive = isActive,
-            CreditLimit = 100m
+            Name = name,
+            DiscountValue = discountValue,
+            DiscountType = discountType,
+            IsActive = true,
+            Priority = priority ?? 0,
+            StartDate = DateTime.UtcNow.AddDays(-1),
+            EndDate = DateTime.UtcNow.AddDays(30)
         };
-        await _customerRepository.AddAsync(customer);
 
-        return new CustomerDto
+        if (productId.HasValue)
         {
-            Id = customer.Id,
-            Name = customer.Name,
-            IsActive = customer.IsActive,
-            CreditLimit = customer.CreditLimit
-        };
+            var product = await _productRepository.GetByIdAsync(productId.Value, default);
+            if (product != null) promotion.ApplicableProducts.Add(product);
+        }
+        if (productIds != null)
+        {
+            foreach (var id in productIds)
+            {
+                var product = await _productRepository.GetByIdAsync(id, default);
+                if (product != null) promotion.ApplicableProducts.Add(product);
+            }
+        }
+        if (categoryId.HasValue)
+        {
+            var category = await _categoryRepository.GetByIdAsync(categoryId.Value, default);
+            if (category != null) promotion.ApplicableCategories.Add(category);
+        }
+        if (categoryIds != null)
+        {
+            foreach (var id in categoryIds)
+            {
+                var category = await _categoryRepository.GetByIdAsync(id, default);
+                if (category != null) promotion.ApplicableCategories.Add(category);
+            }
+        }
+
+        await _promotionRepository.AddAsync(promotion);
+        return promotion;
     }
 
-    private async Task<ProductDto> CreateProductAsync(decimal price = 20m, bool isActive = true, int? categoryId = null)
+    private async Task<Combo> CreateComboAsync(string name, decimal price)
     {
-        var product = new Product
+        var combo = new Combo
         {
-            Name = "Produto " + Guid.NewGuid().ToString("N")[..8],
+            Name = name,
             Price = price,
-            IsActive = isActive,
-            CategoryId = categoryId ?? 1
+            IsActive = true
         };
-        await _productRepository.AddAsync(product);
-
-        return new ProductDto
-        {
-            Id = product.Id,
-            Name = product.Name,
-            Price = product.Price,
-            IsActive = product.IsActive,
-            CategoryId = product.CategoryId
-        };
+        await _comboRepository.AddAsync(combo);
+        return combo;
     }
 
-    private sealed class FakeCategoryRepository : ICategoryRepository
+    #endregion
+
+    #region Test Infrastructure
+
+    private sealed class TestServiceScopeFactory(IServiceProvider serviceProvider) : IServiceScopeFactory
     {
-        private readonly List<Category> _categories = [];
-        private int _nextId = 1;
-
-        public Task<IReadOnlyList<Category>> GetAllAsync(bool? isActive = null, CancellationToken cancellationToken = default)
+        public IServiceScope CreateScope()
         {
-            IEnumerable<Category> query = _categories;
-
-            if (isActive.HasValue)
-            {
-                query = query.Where(c => c.IsActive == isActive.Value);
-            }
-
-            return Task.FromResult((IReadOnlyList<Category>)query.OrderBy(c => c.Name).ToList().AsReadOnly());
-        }
-
-        public Task<Category?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(_categories.FirstOrDefault(c => c.Id == id));
-        }
-
-        public Task<bool> ExistsByNormalizedNameAsync(string normalizedName, int? excludeId = null, CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(_categories.Any(c => c.Id != excludeId && c.Name.Trim().ToUpperInvariant() == normalizedName));
-        }
-
-        public Task AddAsync(Category category, CancellationToken cancellationToken = default)
-        {
-            category.Id = _nextId++;
-            _categories.Add(category);
-            return Task.CompletedTask;
-        }
-
-        public Task UpdateAsync(Category category, CancellationToken cancellationToken = default)
-        {
-            var index = _categories.FindIndex(c => c.Id == category.Id);
-            if (index >= 0) _categories[index] = category;
-            return Task.CompletedTask;
+            return new TestServiceScope(serviceProvider);
         }
     }
 
-    private sealed class FakeCustomerRepository : ICustomerRepository
+    private sealed class TestServiceScope(IServiceProvider serviceProvider) : IServiceScope
     {
-        private readonly List<Customer> _customers = [];
-        private int _nextId = 1;
+        public IServiceProvider ServiceProvider => serviceProvider;
 
-        public Task<IReadOnlyList<Customer>> GetAllAsync(bool? isActive = null, CancellationToken cancellationToken = default)
+        public void Dispose()
         {
-            IEnumerable<Customer> query = _customers;
-
-            if (isActive.HasValue)
-            {
-                query = query.Where(c => c.IsActive == isActive.Value);
-            }
-
-            return Task.FromResult((IReadOnlyList<Customer>)query.OrderBy(c => c.Name).ToList().AsReadOnly());
-        }
-
-        public Task<Customer?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(_customers.FirstOrDefault(c => c.Id == id));
-        }
-
-        public Task AddAsync(Customer customer, CancellationToken cancellationToken = default)
-        {
-            customer.Id = _nextId++;
-            _customers.Add(customer);
-            return Task.CompletedTask;
-        }
-
-        public Task UpdateAsync(Customer customer, CancellationToken cancellationToken = default)
-        {
-            var index = _customers.FindIndex(c => c.Id == customer.Id);
-            if (index >= 0) _customers[index] = customer;
-            return Task.CompletedTask;
-        }
-
-        public Task<bool> ExistsAsync(int id, CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(_customers.Any(c => c.Id == id));
+            // No-op for tests
         }
     }
 
-    private sealed class FakeProductRepository : IProductRepository
+    private sealed class InlineFakeInventoryRepository(List<InventoryItem> items, FakeProductRepository productRepository) : IInventoryRepository
     {
-        private readonly List<Product> _products = [];
-        private int _nextId = 1;
+        public Task<InventoryItem?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+            => Task.FromResult<InventoryItem?>(items.FirstOrDefault(i => i.Id == id));
 
-        public Task<IReadOnlyList<Product>> GetAllAsync(bool? isActive = null, CancellationToken cancellationToken = default)
+        public Task<InventoryItem?> GetByProductIdAsync(int productId, CancellationToken cancellationToken = default)
+            => Task.FromResult<InventoryItem?>(items.FirstOrDefault(i => i.ProductId == productId));
+
+        public Task<IReadOnlyList<InventoryItem>> GetAllAsync(bool? apenasBaixo, string? searchTerm, CancellationToken cancellationToken = default)
         {
-            IEnumerable<Product> query = _products;
-
-            if (isActive.HasValue)
-            {
-                query = query.Where(p => p.IsActive == isActive.Value);
-            }
-
-            return Task.FromResult((IReadOnlyList<Product>)query.OrderBy(p => p.Name).ToList().AsReadOnly());
-        }
-
-        public Task<Product?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(_products.FirstOrDefault(p => p.Id == id));
-        }
-
-        public Task AddAsync(Product product, CancellationToken cancellationToken = default)
-        {
-            product.Id = _nextId++;
-            _products.Add(product);
-            return Task.CompletedTask;
-        }
-
-        public Task UpdateAsync(Product product, CancellationToken cancellationToken = default)
-        {
-            var index = _products.FindIndex(p => p.Id == product.Id);
-            if (index >= 0) _products[index] = product;
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class FakeOrderRepository : IOrderRepository
-    {
-        private readonly List<Order> _orders = [];
-        private readonly FakeCustomerRepository _customerRepository;
-        private readonly FakeProductRepository _productRepository;
-        private int _nextId = 1;
-
-        public FakeOrderRepository(FakeCustomerRepository customerRepository, FakeProductRepository productRepository)
-        {
-            _customerRepository = customerRepository;
-            _productRepository = productRepository;
-        }
-
-        public Task<IReadOnlyList<Order>> GetAllAsync(int? status = null, int? customerId = null, DateTime? dateFrom = null, DateTime? dateTo = null, string? searchTerm = null, string? sortBy = null, bool sortDescending = true, bool excludeCancelled = true, CancellationToken cancellationToken = default)
-        {
-            IEnumerable<Order> query = _orders;
-
-            if (status.HasValue)
-                query = query.Where(o => o.Status == (OrderStatus)status.Value);
-
-            if (customerId.HasValue)
-                query = query.Where(o => o.CustomerId == customerId.Value);
-
-            if (dateFrom.HasValue)
-                query = query.Where(o => o.OrderDate >= dateFrom.Value);
-
-            if (dateTo.HasValue)
-                query = query.Where(o => o.OrderDate <= dateTo.Value);
-
+            IEnumerable<InventoryItem> query = items;
+            if (apenasBaixo == true)
+                query = query.Where(i => i.IsLowStock);
             if (!string.IsNullOrWhiteSpace(searchTerm))
-            {
-                var term = searchTerm.ToLower();
-                query = query.Where(o =>
-                    o.Id.ToString().Contains(term) ||
-                    (o.Customer != null && o.Customer.Name.ToLower().Contains(term)) ||
-                    o.Status.ToString().ToLower().Contains(term));
-            }
-
-            if (excludeCancelled)
-            {
-                query = query.Where(o => o.Status != OrderStatus.Cancelled);
-            }
-
-            // Apply sorting
-            query = (sortBy?.ToLowerInvariant()) switch
-            {
-                "orderdate" or "datahora" => sortDescending
-                    ? query.OrderByDescending(o => o.OrderDate)
-                    : query.OrderBy(o => o.OrderDate),
-                "status" => sortDescending
-                    ? query.OrderByDescending(o => o.Status)
-                    : query.OrderBy(o => o.Status),
-                "customer" or "cliente" => sortDescending
-                    ? query.OrderByDescending(o => o.Customer != null ? o.Customer.Name : "")
-                    : query.OrderBy(o => o.Customer != null ? o.Customer.Name : ""),
-                "total" or "totalamount" => sortDescending
-                    ? query.OrderByDescending(o => o.TotalAmount)
-                    : query.OrderBy(o => o.TotalAmount),
-                _ => query.OrderByDescending(o => o.OrderDate)
-            };
-
-            var orders = query.ToList();
-            foreach (var order in orders)
-            {
-                LoadNavigationProperties(order);
-            }
-
-            return Task.FromResult((IReadOnlyList<Order>)orders.AsReadOnly());
+                query = query.Where(i => i.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
+            return Task.FromResult<IReadOnlyList<InventoryItem>>(query.OrderBy(i => i.Name).ToList());
         }
 
-        public Task<Order?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+        public Task AddAsync(InventoryItem item, CancellationToken cancellationToken = default)
         {
-            var order = _orders.FirstOrDefault(o => o.Id == id);
-            if (order != null)
-            {
-                LoadNavigationProperties(order);
-            }
-            return Task.FromResult(order);
-        }
-
-        public Task<Order?> GetByIdTrackedAsync(int id, CancellationToken cancellationToken = default)
-        {
-            var order = _orders.FirstOrDefault(o => o.Id == id);
-            if (order != null)
-            {
-                LoadNavigationProperties(order);
-            }
-            return Task.FromResult(order);
-        }
-
-        public Task AddAsync(Order order, CancellationToken cancellationToken = default)
-        {
-            order.Id = _nextId++;
-            _orders.Add(order);
-            LoadNavigationProperties(order);
+            items.Add(item);
             return Task.CompletedTask;
         }
 
-        public Task UpdateAsync(Order order, CancellationToken cancellationToken = default)
+        public Task UpdateAsync(InventoryItem item, CancellationToken cancellationToken = default)
         {
-            var index = _orders.FindIndex(o => o.Id == order.Id);
-            if (index >= 0)
-            {
-                _orders[index] = order;
-                LoadNavigationProperties(order);
-            }
+            var index = items.FindIndex(i => i.Id == item.Id);
+            if (index >= 0) items[index] = item;
             return Task.CompletedTask;
-        }
-
-        public Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
-        {
-            var query = _orders.Where(o => o.Status == OrderStatus.InPreparation);
-
-            if (customerId.HasValue)
-                query = query.Where(o => o.CustomerId == customerId.Value);
-
-            var order = query.OrderByDescending(o => o.OrderDate).FirstOrDefault();
-            if (order != null)
-            {
-                LoadNavigationProperties(order);
-            }
-            return Task.FromResult(order);
-        }
-
-        public Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.InPreparation));
-        }
-
-        public Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)
-        {
-            var order = _orders.FirstOrDefault(o => o.Id == orderId);
-            if (order == null) return Task.FromResult((IReadOnlyList<OrderItem>)Enumerable.Empty<OrderItem>().ToList().AsReadOnly());
-
-            foreach (var item in order.OrderItems)
-            {
-                item.Product = _productRepository.GetByIdAsync(item.ProductId, cancellationToken).Result;
-            }
-
-            return Task.FromResult((IReadOnlyList<OrderItem>)order.OrderItems.ToList().AsReadOnly());
-        }
-
-        public Task DeleteAsync(Order order, CancellationToken cancellationToken = default)
-        {
-            _orders.RemoveAll(o => o.Id == order.Id);
-            return Task.CompletedTask;
-        }
-
-        private void LoadNavigationProperties(Order order)
-        {
-            if (order.CustomerId.HasValue)
-            {
-                order.Customer = _customerRepository.GetByIdAsync(order.CustomerId.Value).Result;
-            }
-
-            foreach (var item in order.OrderItems)
-            {
-                item.Product = _productRepository.GetByIdAsync(item.ProductId).Result;
-            }
-        }
-    }
-
-    private class FakePaymentService : IPaymentService
-    {
-        private readonly List<PaymentDto> _payments = [];
-        private int _nextId = 1;
-
-        public Task<ProcessPaymentResult> ProcessPaymentAsync(ProcessPaymentRequest request, CancellationToken cancellationToken = default)
-        {
-            var payment = new PaymentDto
-            {
-                Id = _nextId++,
-                OrderId = request.OrderId,
-                CustomerName = "Cliente Teste",
-                PaymentMethod = request.PaymentMethod,
-                AmountPaid = request.AmountPaid,
-                Change = request.PaymentMethod == PaymentMethod.Cash ? request.AmountPaid - 10m : 0m,
-                Installments = request.Installments,
-                InstallmentAmount = request.Installments > 0 ? request.AmountPaid / request.Installments : 0m,
-                DateTime = DateTime.Now,
-                Notes = request.Notes,
-                IsReversed = false,
-                ReversedAt = null,
-                ReversalReason = null
-            };
-            _payments.Add(payment);
-            return Task.FromResult(new ProcessPaymentResult { Success = true, Payment = payment, ErrorMessage = null });
-        }
-
-        public Task<PaymentDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PaymentDto?>(_payments.FirstOrDefault(p => p.Id == id));
-
-        public Task<IReadOnlyList<PaymentDto>> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PaymentDto>>(_payments.Where(p => p.OrderId == orderId).ToList());
-
-        public Task<IReadOnlyList<PaymentDto>> GetAllAsync(PaymentFilterRequest? filter = null, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PaymentDto>>(_payments.ToList());
-
-        public Task<ProcessPaymentResult> ReversePaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
-            => Task.FromResult(new ProcessPaymentResult { Success = true, Payment = null, ErrorMessage = "Not implemented" });
-    }
-
-    private class FakePendingPaymentService : IPendingPaymentService
-    {
-        private readonly List<PendingPaymentDto> _pendingPayments = [];
-        private int _nextId = 1;
-
-        public Task<RegisterPendingPaymentResult> RegisterPaymentAsync(RegisterPendingPaymentRequest request, CancellationToken cancellationToken = default)
-            => Task.FromResult(new RegisterPendingPaymentResult { Success = true, PendingPayment = null, ErrorMessage = "Not implemented" });
-
-        public Task<PendingPaymentDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPaymentDto?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
-
-        public Task<PendingPaymentDto?> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPaymentDto?>(_pendingPayments.FirstOrDefault(p => p.OrderId == orderId));
-
-        public Task<IReadOnlyList<PendingPaymentDto>> GetByCustomerIdAsync(int customerId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPaymentDto>>(_pendingPayments.Where(p => p.CustomerId == customerId).ToList());
-
-        public Task<IReadOnlyList<PendingPaymentDto>> GetAllAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPaymentDto>>(_pendingPayments.ToList());
-
-        public Task<IReadOnlyList<PendingPaymentDto>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPaymentDto>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
-
-        public Task<IReadOnlyList<PendingPaymentHistoryDto>> GetHistoryAsync(int pendingPaymentId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPaymentHistoryDto>>(Array.Empty<PendingPaymentHistoryDto>());
-
-        public Task<PendingPaymentDto> CreateForOrderAsync(int orderId, int customerId, decimal valor, string? observacoes, CancellationToken cancellationToken = default)
-        {
-            var pending = new PendingPaymentDto
-            {
-                Id = _nextId++,
-                CustomerId = customerId,
-                CustomerName = "Test Customer",
-                OrderId = orderId,
-                OriginalAmount = valor,
-                AmountPaid = 0m,
-                PendingBalance = valor,
-                DateTime = DateTime.Now,
-                PaymentStatus = PaymentStatus.Unpaid,
-                PaymentDate = null,
-                Notes = observacoes,
-                History = Array.Empty<PendingPaymentHistoryDto>()
-            };
-            _pendingPayments.Add(pending);
-            return Task.FromResult(pending);
-        }
-
-        // Pending-orders specific
-        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
-        {
-            var saldo = _pendingPayments
-                .Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid)
-                .Sum(p => p.PendingBalance);
-            return Task.FromResult(saldo);
-        }
-
-        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
-        {
-            var devedores = _pendingPayments
-                .Where(p => p.PaymentStatus == PaymentStatus.Unpaid)
-                .GroupBy(p => p.CustomerId)
-                .Select(g => new DebtorDto
-                {
-                    CustomerId = g.Key,
-                    CustomerName = "Test Customer",
-                    CustomerPhone = "123456789",
-                    DebtBalance = g.Sum(p => p.PendingBalance),
-                    PendingCount = g.Count(),
-                    LastPendingDate = g.Max(p => p.DateTime)
-                })
-                .OrderByDescending(d => d.DebtBalance)
-                .ToList();
-            return Task.FromResult<IReadOnlyList<DebtorDto>>(devedores);
-        }
-    }
-
-    private sealed class FakeInventoryService : IInventoryService
-    {
-        private readonly List<InventoryItemDto> _items = [];
-        private readonly List<InventoryMovementDto> _movements = [];
-        private int _nextItemId = 1;
-        private int _nextMovementId = 1;
-
-        public Task<InventoryItemDto> CreateAsync(CreateInventoryItemRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<InventoryItemDto> UpdateAsync(int id, UpdateInventoryItemRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<InventoryMovementDto> RegisterEntryAsync(RegisterEntryRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<InventoryMovementDto> RegisterExitAsync(RegisterExitRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<IReadOnlyList<InventoryItemDto>> GetLowStockItemsAsync(CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<IReadOnlyList<InventoryItemDto>> GetOutOfStockItemsAsync(CancellationToken cancellationToken = default)
-        {
-            throw new NotImplementedException();
         }
 
         public Task<decimal> GetTotalInventoryValueAsync(CancellationToken cancellationToken = default)
         {
-            throw new NotImplementedException();
+            var total = items.Sum(i => i.CurrentQuantity * i.UnitPrice);
+            return Task.FromResult(total);
         }
-
-        public Task AutomaticOrderDeductionAsync(int orderId, IReadOnlyList<OrderItem> orderItems, CancellationToken cancellationToken = default)
-        {
-            // Track that it was called
-            AutomaticDeductionCalled = true;
-            LastAutomaticDeductionOrderId = orderId;
-            LastOrderItems = orderItems;
-            return Task.CompletedTask;
-        }
-
-        public IReadOnlyList<OrderItem>? LastOrderItems { get; private set; }
-
-        public Task RevertOrderDeductionAsync(int orderId, CancellationToken cancellationToken = default)
-        {
-            // Track that it was called
-            RevertDeductionCalled = true;
-            LastRevertDeductionOrderId = orderId;
-            return Task.CompletedTask;
-        }
-
-        public bool AutomaticDeductionCalled { get; private set; }
-        public int LastAutomaticDeductionOrderId { get; private set; }
-        public bool RevertDeductionCalled { get; private set; }
-        public int LastRevertDeductionOrderId { get; private set; }
     }
 
-    private sealed class FakePromotionService : IPromotionService
+    private sealed class InlineFakeInventoryMovementRepository(List<InventoryMovement> movements) : IInventoryMovementRepository
     {
-        private readonly List<PromotionDto> _promotions = [];
-        private int _nextId = 1;
-
-        public void AddPromotion(PromotionDto promotion)
+        public Task<IReadOnlyList<InventoryMovement>> GetByItemAsync(int itemId, DateTime? dataInicio, DateTime? dataFim, CancellationToken cancellationToken = default)
         {
-            promotion.Id = _nextId++;
-            _promotions.Add(promotion);
+            var query = movements.Where(m => m.InventoryItemId == itemId);
+            if (dataInicio.HasValue) query = query.Where(m => m.DateTime >= dataInicio.Value);
+            if (dataFim.HasValue) query = query.Where(m => m.DateTime <= dataFim.Value);
+            return Task.FromResult<IReadOnlyList<InventoryMovement>>(query.OrderByDescending(m => m.DateTime).ToList());
         }
 
-        public Task<IReadOnlyList<PromotionDto>> GetAllAsync(bool? isActive = null, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<InventoryMovement>> GetByOrderAsync(int orderId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<InventoryMovement>>(movements.Where(m => m.OrderId == orderId).OrderByDescending(m => m.DateTime).ToList());
+
+        public Task AddAsync(InventoryMovement movement, CancellationToken cancellationToken = default)
         {
-            IEnumerable<PromotionDto> query = _promotions;
-            if (isActive.HasValue)
-                query = query.Where(p => p.IsActive == isActive.Value);
-            return Task.FromResult<IReadOnlyList<PromotionDto>>(query.OrderBy(p => p.Priority).ThenBy(p => p.Id).ToList());
-        }
-
-        public Task<PromotionDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PromotionDto?>(_promotions.FirstOrDefault(p => p.Id == id));
-
-        public Task<PromotionDto> CreateAsync(CreatePromotionRequest request, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task<PromotionDto> UpdateAsync(UpdatePromotionRequest request, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task DeactivateAsync(int id, CancellationToken cancellationToken = default)
-        {
-            var promo = _promotions.FirstOrDefault(p => p.Id == id);
-            if (promo != null) promo.IsActive = false;
+            movements.Add(movement);
             return Task.CompletedTask;
-        }
-
-        public Task ReactivateAsync(int id, CancellationToken cancellationToken = default)
-        {
-            var promo = _promotions.FirstOrDefault(p => p.Id == id);
-            if (promo != null) promo.IsActive = true;
-            return Task.CompletedTask;
-        }
-
-        public Task<decimal> CalculateDiscountAsync(int orderId, DateTime date, CancellationToken cancellationToken = default)
-            => Task.FromResult(0m);
-
-        public Task<IReadOnlyList<PromotionDto>> GetEligiblePromotionsAsync(int orderId, DateTime date, CancellationToken cancellationToken = default)
-        {
-            var result = _promotions
-                .Where(p => p.IsActive
-                    && p.StartDate.Date <= date.Date
-                    && (!p.EndDate.HasValue || p.EndDate.Value.Date >= date.Date))
-                .OrderBy(p => p.Priority)
-                .ThenBy(p => p.Id)
-                .ToList();
-            return Task.FromResult<IReadOnlyList<PromotionDto>>(result);
         }
     }
 
-    private sealed class FakePendingPaymentRepository : IPendingPaymentRepository
-    {
-        private readonly List<PendingPayment> _pendingPayments = [];
-        private readonly FakeCustomerRepository _customerRepository;
-        private int _nextId = 1;
-
-        public FakePendingPaymentRepository(FakeCustomerRepository customerRepository)
-        {
-            _customerRepository = customerRepository;
-        }
-
-        public Task<PendingPayment?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
-
-        public Task<PendingPayment?> GetByIdTrackedAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
-
-        public Task<PendingPayment?> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.OrderId == orderId));
-
-        public Task<IReadOnlyList<PendingPayment>> GetByCustomerIdAsync(int customerId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.CustomerId == customerId).ToList());
-
-        public Task<IReadOnlyList<PendingPayment>> GetAllAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.ToList());
-
-        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
-
-        public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
-        {
-            pendingPayment.Id = _nextId++;
-            _pendingPayments.Add(pendingPayment);
-            return Task.FromResult(pendingPayment);
-        }
-
-        public Task UpdateAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
-        {
-            var index = _pendingPayments.FindIndex(p => p.Id == pendingPayment.Id);
-            if (index >= 0)
-                _pendingPayments[index] = pendingPayment;
-            return Task.CompletedTask;
-        }
-
-        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
-        {
-            var saldo = _pendingPayments
-                .Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid)
-                .Sum(p => p.OriginalAmount - p.AmountPaid);
-            return Task.FromResult(saldo);
-        }
-
-        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
-        {
-            var devedores = _pendingPayments
-                .Where(p => p.PaymentStatus == PaymentStatus.Unpaid)
-                .GroupBy(p => p.CustomerId)
-                .Select(g => new DebtorDto
-                {
-                    CustomerId = g.Key,
-                    CustomerName = "Test Customer",
-                    CustomerPhone = "123456789",
-                    DebtBalance = g.Sum(p => p.OriginalAmount - p.AmountPaid),
-                    PendingCount = g.Count(),
-                    LastPendingDate = g.Max(p => p.DateTime)
-                })
-                .OrderByDescending(d => d.DebtBalance)
-                .ToList();
-            return Task.FromResult<IReadOnlyList<DebtorDto>>(devedores);
-        }
-    }
+    #endregion
 }

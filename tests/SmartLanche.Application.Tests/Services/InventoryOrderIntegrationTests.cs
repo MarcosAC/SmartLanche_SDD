@@ -1,9 +1,11 @@
+using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Application.Services;
+using SmartLanche.Application.Tests.Fakes;
 using SmartLanche.Domain.Entities;
 using SmartLanche.Domain.Enums;
 
@@ -12,17 +14,14 @@ namespace SmartLanche.Application.Tests.Services;
 public class InventoryOrderIntegrationTests : IDisposable
 {
     private readonly ServiceProvider _serviceProvider;
-    private readonly FakeProductRepository _productRepository;
-    private readonly FakeCategoryRepository _categoryRepository;
-    private readonly FakeCustomerRepository _customerRepository;
+    private readonly FakeProductRepository _productRepository = new();
+    private readonly FakeCategoryRepository _categoryRepository = new();
+    private readonly FakeCustomerRepository _customerRepository = new();
     private readonly FakeComboRepository _comboRepository;
     private readonly FakeOrderRepository _orderRepository;
-    private readonly FakeOrderService _fakeOrderService;
-    private readonly FakeInventoryRepository _inventoryRepository;
-    private readonly FakeInventoryMovementRepository _inventoryMovementRepository;
-    private readonly FakePromotionService _promotionService;
-    private readonly FakePaymentRepository _paymentRepository;
-    private readonly FakePendingPaymentRepository _pendingPaymentRepository;
+    private readonly FakeInventoryRepository _inventoryRepository = new();
+    private readonly FakeInventoryMovementRepository _inventoryMovementRepository = new();
+    private readonly FakePromotionRepository _promotionRepository = new();
     private readonly ProductService _productService;
     private readonly ComboService _comboService;
     private readonly OrderService _orderService;
@@ -31,53 +30,29 @@ public class InventoryOrderIntegrationTests : IDisposable
     public InventoryOrderIntegrationTests()
     {
         var services = new ServiceCollection();
-        _categoryRepository = new FakeCategoryRepository();
-        _productRepository = new FakeProductRepository();
-        _customerRepository = new FakeCustomerRepository();
-        _inventoryRepository = new FakeInventoryRepository();
-        _inventoryMovementRepository = new FakeInventoryMovementRepository();
-        _promotionService = new FakePromotionService();
-        _paymentRepository = new FakePaymentRepository();
-        _pendingPaymentRepository = new FakePendingPaymentRepository(_customerRepository);
-
-        _orderRepository = new FakeOrderRepository(_customerRepository, _productRepository);
-        _fakeOrderService = new FakeOrderService(_orderRepository, _productRepository);
-        _comboRepository = new FakeComboRepository(_productRepository);
-
-        // Register repositories and basic services
         services.AddSingleton<IProductRepository>(_productRepository);
         services.AddSingleton<ICategoryRepository>(_categoryRepository);
         services.AddSingleton<ICustomerRepository>(_customerRepository);
-        services.AddSingleton<IOrderRepository>(_orderRepository);
-        services.AddSingleton<IComboRepository>(_comboRepository);
-        services.AddSingleton<IPromotionService>(_promotionService);
-        services.AddSingleton<IPaymentRepository>(_paymentRepository);
-        services.AddSingleton<IPendingPaymentRepository>(_pendingPaymentRepository);
-        var inventoryService = new InventoryService(_inventoryRepository, _inventoryMovementRepository);
-        services.AddSingleton<IInventoryService>(inventoryService);
+        services.AddSingleton<IOrderRepository>(_orderRepository = new(_customerRepository, _productRepository));
+        services.AddSingleton<IComboRepository>(_comboRepository = new(_productRepository));
+        services.AddSingleton<IPromotionRepository>(_promotionRepository);
+        services.AddSingleton<IInventoryRepository>(_inventoryRepository);
+        services.AddSingleton<IInventoryMovementRepository>(_inventoryMovementRepository);
 
-        // Build service provider to get IServiceScopeFactory
-        _serviceProvider = services.BuildServiceProvider();
-        var scopeFactory = _serviceProvider.GetRequiredService<IServiceScopeFactory>();
+        // Register scope factory services
+        services.AddSingleton<IInventoryService>(sp => new InventoryService(_inventoryRepository, _inventoryMovementRepository));
+        services.AddSingleton<IPaymentService>(sp => new PaymentService(new TestServiceScopeFactory(sp)));
+        services.AddSingleton<IPendingPaymentService>(sp => new PendingPaymentService(new TestServiceScopeFactory(sp)));
+        services.AddSingleton<IOrderPromotionService>(sp => new OrderPromotionService(new TestServiceScopeFactory(sp)));
+        services.AddSingleton<IOrderPreparationService>(sp => new OrderPreparationService(new TestServiceScopeFactory(sp)));
 
-        // Create services in dependency order (no circular deps)
-        var paymentService = new PaymentService(_paymentRepository, _orderRepository);
-        var pendingPaymentService = new PendingPaymentService(_pendingPaymentRepository, _orderRepository, _customerRepository);
-        var orderPromotionService = new OrderPromotionService(_orderRepository, _promotionService);
-        _orderService = new OrderService(_orderRepository, _customerRepository, _productRepository, inventoryService, orderPromotionService, paymentService, pendingPaymentService);
-
-        _productService = new ProductService(scopeFactory, inventoryService);
-        _comboService = new ComboService(scopeFactory, _productRepository, _orderRepository, _orderService, NullLogger<ComboService>.Instance);
-
-        // Register the created services
-        services.AddSingleton<IProductService>(_productService);
-        services.AddSingleton<IComboService>(_comboService);
-        services.AddSingleton<IOrderService>(_orderService);
-
-        // Rebuild service provider with all services
         _serviceProvider = services.BuildServiceProvider();
 
-        _inventoryService = inventoryService;
+        // Create services in correct order (OrderService first since ComboService depends on it)
+        _orderService = new OrderService(new TestServiceScopeFactory(_serviceProvider));
+        _productService = new ProductService(new TestServiceScopeFactory(_serviceProvider), new InventoryService(_inventoryRepository, _inventoryMovementRepository));
+        _comboService = new ComboService(new TestServiceScopeFactory(_serviceProvider), _productRepository, _orderRepository, _orderService, NullLogger<ComboService>.Instance);
+        _inventoryService = new InventoryService(_inventoryRepository, _inventoryMovementRepository);
 
         // Seed category
         var category = new Category { Name = "Lanches", IsActive = true };
@@ -301,7 +276,7 @@ public class InventoryOrderIntegrationTests : IDisposable
             Quantity = 3
         });
 
-        // Close order (Finalizado)
+        // Close order (Completed)
         await AdvanceOrderToReadyAsync(order.Id);
         await _orderService.CloseAsync(new CloseOrderRequest { OrderId = order.Id });
 
@@ -313,14 +288,14 @@ public class InventoryOrderIntegrationTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => _orderService.CancelAsync(new CancelOrderRequest { OrderId = order.Id }));
 
-        // Verify stock NOT restored (order still Finalizado)
+        // Verify stock NOT restored (order still Completed)
         var itemAfterCancelAttempt = await _inventoryRepository.GetByProductIdAsync(product.Id, default);
         Assert.Equal(17, itemAfterCancelAttempt!.CurrentQuantity); // Still 17, not restored
 
-        // Verify no estorno movement created
+        // Verify no reversal movement created
         var movements = await _inventoryMovementRepository.GetByOrderAsync(order.Id, default);
-        var estornoMovements = movements.Where(m => m.Reason == InventoryMovementReason.SaleReversal).ToList();
-        Assert.Empty(estornoMovements);
+        var reversalMovements = movements.Where(m => m.Reason == InventoryMovementReason.SaleReversal).ToList();
+        Assert.Empty(reversalMovements);
     }
 
     [Fact]
@@ -414,7 +389,25 @@ public class InventoryOrderIntegrationTests : IDisposable
         return customer;
     }
 
-    #region Fakes
+    #region Test Infrastructure
+
+    private sealed class TestServiceScopeFactory(IServiceProvider serviceProvider) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope()
+        {
+            return new TestServiceScope(serviceProvider);
+        }
+    }
+
+    private sealed class TestServiceScope(IServiceProvider serviceProvider) : IServiceScope
+    {
+        public IServiceProvider ServiceProvider => serviceProvider;
+
+        public void Dispose()
+        {
+            // No-op for tests
+        }
+    }
 
     private sealed class FakeCategoryRepository : ICategoryRepository
     {
@@ -451,12 +444,23 @@ public class InventoryOrderIntegrationTests : IDisposable
             if (index >= 0) _categories[index] = category;
             return Task.CompletedTask;
         }
+
+        public Task AddComboAsync(Combo combo, CancellationToken cancellationToken = default)
+        {
+            combo.Id = _nextId++;
+            _combos.Add(combo);
+            return Task.CompletedTask;
+        }
+
+        private readonly List<Combo> _combos = [];
     }
 
     private sealed class FakeProductRepository : IProductRepository
     {
         private readonly List<Product> _products = [];
+        private readonly List<InventoryItem> _inventoryItems = [];
         private int _nextId = 1;
+        private int _nextInventoryId = 1;
 
         public Task<IReadOnlyList<Product>> GetAllAsync(bool? isActive = null, CancellationToken cancellationToken = default)
         {
@@ -480,6 +484,14 @@ public class InventoryOrderIntegrationTests : IDisposable
         {
             var index = _products.FindIndex(p => p.Id == product.Id);
             if (index >= 0) _products[index] = product;
+            return Task.CompletedTask;
+        }
+
+        public Task AddInventoryItemAsync(InventoryItem item, CancellationToken cancellationToken = default)
+        {
+            item.Id = _nextInventoryId++;
+            item.Product = _products.FirstOrDefault(p => p.Id == item.ProductId);
+            _inventoryItems.Add(item);
             return Task.CompletedTask;
         }
     }
@@ -665,152 +677,6 @@ public class InventoryOrderIntegrationTests : IDisposable
         }
     }
 
-    private sealed class FakeOrderService : IOrderService
-    {
-        private readonly FakeOrderRepository _orderRepository;
-        private readonly FakeProductRepository _productRepository;
-
-        public FakeOrderService(FakeOrderRepository orderRepository, FakeProductRepository productRepository)
-        {
-            _orderRepository = orderRepository;
-            _productRepository = productRepository;
-        }
-
-        public Task<IReadOnlyList<OrderDto>> GetAllAsync(OrderFilterRequest? filter = null, CancellationToken cancellationToken = default)
-        {
-            var orders = _orderRepository.GetAllAsync(filter?.Status, filter?.CustomerId, filter?.DateFrom, filter?.DateTo, filter?.SearchTerm, filter?.SortBy, filter?.SortDescending ?? true, filter?.ExcludeCancelled ?? true, cancellationToken).Result;
-            return Task.FromResult<IReadOnlyList<OrderDto>>(orders.Select(MapToDto).ToList());
-        }
-
-        public Task<OrderDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(id, cancellationToken).Result;
-            return Task.FromResult<OrderDto?>(order != null ? MapToDto(order) : null);
-        }
-
-        public Task<OrderDto> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken = default)
-        {
-            var order = new Order { CustomerId = request.CustomerId, OrderDate = DateTime.Now, Status = OrderStatus.Open, TotalAmount = 0, Notes = string.Empty };
-            _orderRepository.AddAsync(order, cancellationToken).Wait();
-            return Task.FromResult(MapToDto(order));
-        }
-
-        public Task<OrderDto> AddItemAsync(AddOrderItemRequest request, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(request.OrderId, cancellationToken).Result;
-            var product = _productRepository.GetByIdAsync(request.ProductId, cancellationToken).Result;
-            if (order == null || product == null) throw new InvalidOperationException("Order or product not found");
-
-            var orderItem = new OrderItem { OrderId = request.OrderId, ProductId = request.ProductId, Quantity = request.Quantity, UnitPrice = product.Price, ComboId = request.ComboId };
-            order.OrderItems.Add(orderItem);
-            order.RecalculateTotal();
-            _orderRepository.UpdateAsync(order, cancellationToken).Wait();
-            return Task.FromResult(MapToDto(order));
-        }
-
-        public Task<OrderDto> RemoveItemAsync(int orderId, int orderItemId, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task<OrderDto> UpdateItemQuantityAsync(UpdateOrderItemRequest request, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task<OrderDto> CloseAsync(CloseOrderRequest request, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(request.OrderId, cancellationToken).Result;
-            if (order == null) throw new InvalidOperationException("Order not found");
-            order.Finalize();
-            _orderRepository.UpdateAsync(order, cancellationToken).Wait();
-            return Task.FromResult(MapToDto(order));
-        }
-
-        public Task<OrderDto> CancelAsync(CancelOrderRequest request, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(request.OrderId, cancellationToken).Result;
-            if (order == null) throw new InvalidOperationException("Order not found");
-            order.Cancel();
-            _orderRepository.UpdateAsync(order, cancellationToken).Wait();
-            return Task.FromResult(MapToDto(order));
-        }
-
-        public Task<IReadOnlyList<ProductSalesDto>> GetTopProductsAsync(int topCount = 5, int days = 7, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task<OrderDto> RecalculateWithPromotionsAsync(int orderId, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task<IReadOnlyList<PromotionDto>> GetAppliedPromotionsAsync(int orderId, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task<IReadOnlyList<PromotionDto>> GetEligiblePromotionsAsync(int orderId, DateTime date, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public Task<OrderDto> MarkAsReadyAsync(int orderId, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
-            if (order == null) throw new InvalidOperationException("Order not found");
-            if (order.Status != OrderStatus.InPreparation) throw new InvalidOperationException("Only preparing orders can be marked as ready");
-            order.MarkAsReady();
-            _orderRepository.UpdateAsync(order, cancellationToken).Wait();
-            return Task.FromResult(MapToDto(order));
-        }
-
-        public Task<OrderDto> StartPreparationAsync(int orderId, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
-            if (order == null) throw new InvalidOperationException("Order not found");
-            if (order.Status != OrderStatus.Open) throw new InvalidOperationException("Only open orders can start preparation");
-            order.StartPreparation();
-            _orderRepository.UpdateAsync(order, cancellationToken).Wait();
-            return Task.FromResult(MapToDto(order));
-        }
-
-        public Task<OrderDto> FinalizeAsync(int orderId, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
-            if (order == null) throw new InvalidOperationException("Order not found");
-            if (order.Status != OrderStatus.Ready) throw new InvalidOperationException("Only ready orders can be finalized");
-            if (!order.OrderItems.Any()) throw new InvalidOperationException("Order cannot be finalized without items");
-            order.Finalize();
-            _orderRepository.UpdateAsync(order, cancellationToken).Wait();
-            return Task.FromResult(MapToDto(order));
-        }
-
-        public Task DeleteAsync(int orderId, CancellationToken cancellationToken = default)
-        {
-            var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
-            if (order == null) throw new InvalidOperationException("Order not found");
-            _orderRepository.DeleteAsync(order, cancellationToken).Wait();
-            return Task.CompletedTask;
-        }
-
-        public event EventHandler? OrderChanged;
-
-        private static OrderDto MapToDto(Order order)
-        {
-            return new OrderDto
-            {
-                Id = order.Id,
-                CustomerId = order.CustomerId,
-                CustomerName = order.Customer?.Name,
-                OrderDate = order.OrderDate,
-                Status = order.Status,
-                TotalAmount = order.TotalAmount,
-                Notes = order.Notes,
-                Items = order.OrderItems.Select(i => new OrderItemDto
-                {
-                    Id = i.Id,
-                    OrderId = i.OrderId,
-                    ProductId = i.ProductId,
-                    ProductName = i.Product?.Name ?? string.Empty,
-                    Quantity = i.Quantity,
-                    UnitPrice = i.UnitPrice,
-                    Subtotal = i.Subtotal,
-                    ComboId = i.ComboId
-                }).ToList()
-            };
-        }
-    }
-
     private sealed class FakePromotionService : IPromotionService
     {
         public Task<IReadOnlyList<PromotionDto>> GetAllAsync(bool? isActive = null, CancellationToken cancellationToken = default)
@@ -836,93 +702,6 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         public Task<IReadOnlyList<PromotionDto>> GetEligiblePromotionsAsync(int orderId, DateTime date, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<PromotionDto>>([]);
-    }
-
-    private sealed class FakePaymentRepository : IPaymentRepository
-    {
-        private readonly List<Payment> _payments = [];
-        private int _nextId = 1;
-
-        public Task<Payment?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<Payment?>(_payments.FirstOrDefault(p => p.Id == id));
-
-        public Task<Payment?> GetByIdTrackedAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<Payment?>(_payments.FirstOrDefault(p => p.Id == id));
-
-        public Task<IReadOnlyList<Payment>> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<Payment>>(_payments.Where(p => p.OrderId == orderId).ToList());
-
-        public Task<IReadOnlyList<Payment>> GetAllAsync(PaymentFilterRequest? filter = null, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<Payment>>(_payments.ToList());
-
-        public Task<Payment> AddAsync(Payment payment, CancellationToken cancellationToken = default)
-        {
-            payment.Id = _nextId++;
-            _payments.Add(payment);
-            return Task.FromResult(payment);
-        }
-
-        public Task UpdateAsync(Payment payment, CancellationToken cancellationToken = default)
-        {
-            var index = _payments.FindIndex(p => p.Id == payment.Id);
-            if (index >= 0) _payments[index] = payment;
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class FakePendingPaymentRepository : IPendingPaymentRepository
-    {
-        private readonly List<PendingPayment> _pendingPayments = [];
-        private readonly FakeCustomerRepository _customerRepository;
-        private int _nextId = 1;
-
-        public FakePendingPaymentRepository(FakeCustomerRepository customerRepository)
-        {
-            _customerRepository = customerRepository;
-        }
-
-        public Task<PendingPayment?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
-
-        public Task<PendingPayment?> GetByIdTrackedAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
-
-        public Task<PendingPayment?> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.OrderId == orderId));
-
-        public Task<IReadOnlyList<PendingPayment>> GetByCustomerIdAsync(int customerId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.CustomerId == customerId).ToList());
-
-        public Task<IReadOnlyList<PendingPayment>> GetAllAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.ToList());
-
-        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
-
-        public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
-        {
-            pendingPayment.Id = _nextId++;
-            var customer = _customerRepository.GetByIdAsync(pendingPayment.CustomerId, cancellationToken).Result;
-            if (customer != null) pendingPayment.Customer = customer;
-            _pendingPayments.Add(pendingPayment);
-            return Task.FromResult(pendingPayment);
-        }
-
-        public Task UpdateAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
-        {
-            var index = _pendingPayments.FindIndex(p => p.Id == pendingPayment.Id);
-            if (index >= 0) _pendingPayments[index] = pendingPayment;
-            return Task.CompletedTask;
-        }
-
-        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
-        {
-            var sum = _pendingPayments.Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid).Sum(p => p.PendingBalance);
-            return Task.FromResult(sum);
-        }
-
-        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<DebtorDto>>([]);
     }
 
     private sealed class FakeInventoryRepository : IInventoryRepository

@@ -1,3 +1,4 @@
+using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Entities;
 using SmartLanche.Domain.Enums;
@@ -48,9 +49,27 @@ public sealed class FakePendingPaymentRepository : FakeRepositoryBase<PendingPay
         return Task.FromResult(sum);
     }
 
-    public Task<IReadOnlyList<SmartLanche.Application.DTOs.DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IReadOnlyList<SmartLanche.Application.DTOs.DebtorDto>>([]);
+        var allPending = _entities.Values.ToList();
+
+        var debtors = allPending
+            .Where(pp => pp.PaymentStatus == PaymentStatus.Unpaid)
+            .GroupBy(pp => pp.Customer)
+            .Where(g => g.Key is not null && g.Key.IsActive)
+            .Select(g => new DebtorDto
+            {
+                CustomerId = g.Key!.Id,
+                CustomerName = g.Key.Name,
+                CustomerPhone = g.Key.Phone,
+                DebtBalance = g.Sum(pp => pp.PendingBalance),
+                PendingCount = g.Count(),
+                LastPendingDate = g.Max(pp => pp.DateTime)
+            })
+            .OrderByDescending(d => d.DebtBalance)
+            .ToList();
+
+        return Task.FromResult<IReadOnlyList<DebtorDto>>(debtors);
     }
 
     public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
@@ -64,6 +83,14 @@ public sealed class FakePendingPaymentRepository : FakeRepositoryBase<PendingPay
                 idProperty.SetValue(pendingPayment, _nextId++);
             }
         }
+
+        // Set the Customer navigation property (using sync method to avoid deadlock)
+        var customer = _customerRepository.GetById(pendingPayment.CustomerId);
+        if (customer is not null)
+        {
+            pendingPayment.Customer = customer;
+        }
+
         _entities.TryAdd(GetEntityId(pendingPayment), pendingPayment);
         return Task.FromResult(pendingPayment);
     }

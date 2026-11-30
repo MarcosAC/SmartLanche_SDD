@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Entities;
@@ -5,15 +6,13 @@ using SmartLanche.Domain.Enums;
 
 namespace SmartLanche.Application.Services;
 
-public class OrderPreparationService : IOrderPreparationService
+public class OrderPreparationService : ScopedServiceBase, IOrderPreparationService
 {
-    private readonly IOrderRepository _orderRepository;
-
     public event EventHandler? OrderChanged;
 
-    public OrderPreparationService(IOrderRepository orderRepository)
+    public OrderPreparationService(IServiceScopeFactory scopeFactory)
+        : base(scopeFactory)
     {
-        _orderRepository = orderRepository;
     }
 
     private void OnOrderChanged()
@@ -23,70 +22,90 @@ public class OrderPreparationService : IOrderPreparationService
 
     public async Task<IReadOnlyList<OrderPreparationDto>> GetPreparingOrdersAsync(CancellationToken cancellationToken = default)
     {
-        var orders = await _orderRepository.GetAllAsync(
-            status: (int)OrderStatus.InPreparation,
-            cancellationToken: cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        return orders.Select(MapToPreparationDto).ToList();
+            var orders = await orderRepository.GetAllAsync(
+                status: (int)OrderStatus.InPreparation,
+                cancellationToken: ct);
+
+            return orders.Select(MapToPreparationDto).ToList();
+        }, cancellationToken);
     }
 
     public async Task<OrderDto?> MarkAsReadyAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            return null;
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        order.MarkAsReady();
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            if (order is null)
+            {
+                return null;
+            }
 
-        OnOrderChanged();
+            order.MarkAsReady();
 
-        return MapToDto(order);
+            await orderRepository.UpdateAsync(order, ct);
+
+            OnOrderChanged();
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto?> CancelOrderAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            return null;
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        order.Cancel();
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            if (order is null)
+            {
+                return null;
+            }
 
-        OnOrderChanged();
+            order.Cancel();
 
-        return MapToDto(order);
+            await orderRepository.UpdateAsync(order, ct);
+
+            OnOrderChanged();
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto?> StartPreparationAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            return null;
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        if (order.Status != OrderStatus.Open)
-        {
-            return null;
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-        order.StartPreparation();
+            if (order is null)
+            {
+                return null;
+            }
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            if (order.Status != OrderStatus.Open)
+            {
+                return null;
+            }
 
-        OnOrderChanged();
+            order.StartPreparation();
 
-        return MapToDto(order);
+            await orderRepository.UpdateAsync(order, ct);
+
+            OnOrderChanged();
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     private static OrderPreparationDto MapToPreparationDto(Order order)

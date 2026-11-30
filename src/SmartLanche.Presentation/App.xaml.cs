@@ -81,15 +81,15 @@ public partial class App : System.Windows.Application
                     services.AddScoped<IProductService, ProductService>();
                     services.AddScoped<ICategoryService, CategoryService>();
                     services.AddScoped<ICustomerService, CustomerService>();
-                    services.AddScoped<IOrderService, OrderService>();
-                    services.AddScoped<IOrderPreparationService, OrderPreparationService>();
+                    services.AddScoped<IOrderService>(sp => new OrderService(sp.GetRequiredService<IServiceScopeFactory>()));
+                    services.AddScoped<IOrderPreparationService>(sp => new OrderPreparationService(sp.GetRequiredService<IServiceScopeFactory>()));
                     services.AddScoped<IPromotionService, PromotionService>();
                     services.AddScoped<IComboService, ComboService>();
-                    services.AddScoped<IPaymentService, PaymentService>();
-                    services.AddScoped<IPendingPaymentService, PendingPaymentService>();
+                    services.AddScoped<IPaymentService>(sp => new PaymentService(sp.GetRequiredService<IServiceScopeFactory>()));
+                    services.AddScoped<IPendingPaymentService>(sp => new PendingPaymentService(sp.GetRequiredService<IServiceScopeFactory>()));
                     services.AddScoped<IInventoryService, InventoryService>();
                     services.AddScoped<IInventoryMovementService, InventoryMovementService>();
-                    services.AddScoped<IOrderPromotionService, OrderPromotionService>();
+                    services.AddScoped<IOrderPromotionService>(sp => new OrderPromotionService(sp.GetRequiredService<IServiceScopeFactory>()));
 
                     // ViewModels
                     services.AddTransient<MainViewModel>();

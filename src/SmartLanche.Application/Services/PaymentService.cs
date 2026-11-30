@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Entities;
@@ -5,111 +6,131 @@ using SmartLanche.Domain.Enums;
 
 namespace SmartLanche.Application.Services;
 
-public class PaymentService : IPaymentService
+public class PaymentService : ScopedServiceBase, IPaymentService
 {
-    private readonly IPaymentRepository _paymentRepository;
-    private readonly IOrderRepository _orderRepository;
-
-    public PaymentService(
-        IPaymentRepository paymentRepository,
-        IOrderRepository orderRepository)
+    public PaymentService(IServiceScopeFactory scopeFactory)
+        : base(scopeFactory)
     {
-        _paymentRepository = paymentRepository;
-        _orderRepository = orderRepository;
     }
 
     public async Task<ProcessPaymentResult> ProcessPaymentAsync(ProcessPaymentRequest request, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdAsync(request.OrderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "The specified order does not exist." };
-        }
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        if (order.Status != OrderStatus.InPreparation && order.Status != OrderStatus.Ready)
-        {
-            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Only orders in preparation or ready can receive payment." };
-        }
+            var order = await orderRepository.GetByIdAsync(request.OrderId, ct);
 
-        try
-        {
-            var payment = new Payment
+            if (order is null)
             {
-                OrderId = request.OrderId,
-                PaymentMethod = request.PaymentMethod,
-                AmountPaid = request.AmountPaid,
-                Installments = request.Installments,
-                Notes = request.Notes
-            };
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "The specified order does not exist." };
+            }
 
-            payment.Validate(order.TotalAmount);
+            if (order.Status != OrderStatus.InPreparation && order.Status != OrderStatus.Ready)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Only orders in preparation or ready can receive payment." };
+            }
 
-            await _paymentRepository.AddAsync(payment, cancellationToken);
+            try
+            {
+                var payment = new Payment
+                {
+                    OrderId = request.OrderId,
+                    PaymentMethod = request.PaymentMethod,
+                    AmountPaid = request.AmountPaid,
+                    Installments = request.Installments,
+                    Notes = request.Notes
+                };
 
-            var paymentDto = MapToDto(payment);
+                payment.Validate(order.TotalAmount);
 
-            return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
-        }
-        catch (ArgumentException ex)
-        {
-            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
-        }
+                await paymentRepository.AddAsync(payment, ct);
+
+                var paymentDto = MapToDto(payment);
+
+                return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
+            }
+            catch (ArgumentException ex)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
+            }
+        }, cancellationToken);
     }
 
     public async Task<PaymentDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        var payment = await _paymentRepository.GetByIdAsync(id, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        return payment is null ? null : MapToDto(payment);
+            var payment = await paymentRepository.GetByIdAsync(id, ct);
+
+            return payment is null ? null : MapToDto(payment);
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<PaymentDto>> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var payments = await _paymentRepository.GetByOrderIdAsync(orderId, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        return payments.Select(MapToDto).ToList();
+            var payments = await paymentRepository.GetByOrderIdAsync(orderId, ct);
+
+            return payments.Select(MapToDto).ToList();
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<PaymentDto>> GetAllAsync(PaymentFilterRequest? filter = null, CancellationToken cancellationToken = default)
     {
-        var payments = await _paymentRepository.GetAllAsync(filter, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        return payments.Select(MapToDto).ToList();
+            var payments = await paymentRepository.GetAllAsync(filter, ct);
+
+            return payments.Select(MapToDto).ToList();
+        }, cancellationToken);
     }
 
     public async Task<ProcessPaymentResult> ReversePaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
     {
-        var payment = await _paymentRepository.GetByIdTrackedAsync(paymentId, cancellationToken);
-
-        if (payment is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment not found." };
-        }
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        if (payment.IsReversed)
-        {
-            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment has already been reversed." };
-        }
+            var payment = await paymentRepository.GetByIdTrackedAsync(paymentId, ct);
 
-        try
-        {
-            payment.Reverse(reason);
+            if (payment is null)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment not found." };
+            }
 
-            await _paymentRepository.UpdateAsync(payment, cancellationToken);
+            if (payment.IsReversed)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment has already been reversed." };
+            }
 
-            var paymentDto = MapToDto(payment);
+            try
+            {
+                payment.Reverse(reason);
 
-            return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
-        }
+                await paymentRepository.UpdateAsync(payment, ct);
+
+                var paymentDto = MapToDto(payment);
+
+                return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
+            }
+        }, cancellationToken);
     }
 
     private static PaymentDto MapToDto(Payment payment)

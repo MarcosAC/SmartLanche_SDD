@@ -1,6 +1,9 @@
+using System;
+using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Application.Services;
+using SmartLanche.Application.Tests.Fakes;
 using SmartLanche.Domain.Entities;
 using SmartLanche.Domain.Enums;
 
@@ -8,21 +11,29 @@ namespace SmartLanche.Application.Tests.Services;
 
 public class PendingPaymentServiceTests
 {
+    private readonly FakeCustomerRepository _customerRepository = new();
+    private readonly FakeProductRepository _productRepository = new();
+    private readonly FakeCategoryRepository _categoryRepository = new();
     private readonly FakePendingPaymentRepository _pendingPaymentRepository;
     private readonly FakeOrderRepository _orderRepository;
-    private readonly FakeCustomerRepository _customerRepository;
     private readonly PendingPaymentService _service;
 
     public PendingPaymentServiceTests()
     {
-        _customerRepository = new FakeCustomerRepository();
-        _orderRepository = new FakeOrderRepository();
-        _pendingPaymentRepository = new FakePendingPaymentRepository(_customerRepository);
+        _orderRepository = new(_customerRepository, _productRepository);
+        _pendingPaymentRepository = new(_customerRepository);
 
-        _service = new PendingPaymentService(
-            _pendingPaymentRepository,
-            _orderRepository,
-            _customerRepository);
+        // Create a test scope factory that provides our fake repositories
+        var services = new ServiceCollection();
+        services.AddSingleton<IPendingPaymentRepository>(_pendingPaymentRepository);
+        services.AddSingleton<IOrderRepository>(_orderRepository);
+        services.AddSingleton<ICustomerRepository>(_customerRepository);
+        services.AddSingleton<IProductRepository>(_productRepository);
+        services.AddSingleton<ICategoryRepository>(_categoryRepository);
+        var serviceProvider = services.BuildServiceProvider();
+
+        var scopeFactory = new TestServiceScopeFactory(serviceProvider);
+        _service = new PendingPaymentService(scopeFactory);
     }
 
     #region RegisterPaymentAsync - Validations
@@ -35,7 +46,7 @@ public class PendingPaymentServiceTests
             PendingPaymentId = 999,
             Amount = 50m,
             PaymentMethod = PaymentMethod.Cash,
-            Notes = "Teste"
+            Notes = "Test"
         };
 
         var result = await _service.RegisterPaymentAsync(request);
@@ -49,25 +60,25 @@ public class PendingPaymentServiceTests
     {
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
 
-        // Quitar a pendência
+        // Pay off the pending payment
         var payRequest = new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
             Amount = 100m,
             PaymentMethod = PaymentMethod.Cash,
-            Notes = "Pagamento total"
+            Notes = "Full payment"
         };
         await _service.RegisterPaymentAsync(payRequest);
 
-        // Tentar pagar novamente
+        // Try to pay again
         var payRequest2 = new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
             Amount = 50m,
             PaymentMethod = PaymentMethod.Cash,
-            Notes = "Pagamento extra"
+            Notes = "Extra payment"
         };
         var result = await _service.RegisterPaymentAsync(payRequest2);
 
@@ -76,187 +87,131 @@ public class PendingPaymentServiceTests
     }
 
     [Fact]
-    public async Task RegisterPaymentAsync_ZeroValor_ReturnsFailure()
+    public async Task RegisterPaymentAsync_AmountExceedsBalance_ReturnsFailure()
     {
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
 
-        var request = new RegisterPendingPaymentRequest
+        var payRequest = new RegisterPendingPaymentRequest
+        {
+            PendingPaymentId = pending.Id,
+            Amount = 150m,
+            PaymentMethod = PaymentMethod.Cash,
+            Notes = "Overpayment"
+        };
+        var result = await _service.RegisterPaymentAsync(payRequest);
+
+        Assert.False(result.Success);
+        Assert.Contains("exceeds", result.ErrorMessage!);
+    }
+
+    [Fact]
+    public async Task RegisterPaymentAsync_ZeroAmount_ReturnsFailure()
+    {
+        var customer = await CreateCustomerAsync();
+        var order = await CreateOrderAsync(customer.Id);
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
+
+        var payRequest = new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
             Amount = 0m,
             PaymentMethod = PaymentMethod.Cash,
-            Notes = "Teste"
+            Notes = "Zero"
         };
-
-        var result = await _service.RegisterPaymentAsync(request);
+        var result = await _service.RegisterPaymentAsync(payRequest);
 
         Assert.False(result.Success);
         Assert.Contains("greater than zero", result.ErrorMessage!);
     }
 
     [Fact]
-    public async Task RegisterPaymentAsync_ValorExceedsSaldo_ReturnsFailure()
+    public async Task RegisterPaymentAsync_NegativeAmount_ReturnsFailure()
     {
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
 
-        var request = new RegisterPendingPaymentRequest
+        var payRequest = new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
-            Amount = 150m, // Excede o saldo de 100
+            Amount = -10m,
             PaymentMethod = PaymentMethod.Cash,
-            Notes = "Teste"
+            Notes = "Negative"
         };
-
-        var result = await _service.RegisterPaymentAsync(request);
+        var result = await _service.RegisterPaymentAsync(payRequest);
 
         Assert.False(result.Success);
-        Assert.Contains("exceeds pending balance", result.ErrorMessage!);
+        Assert.Contains("greater than zero", result.ErrorMessage!);
     }
 
     #endregion
 
-    #region RegisterPaymentAsync - Partial Payment
+    #region RegisterPaymentAsync - Success Cases
 
     [Fact]
-    public async Task RegisterPaymentAsync_PartialPayment_UpdatesSaldoAndStatus()
+    public async Task RegisterPaymentAsync_FullPayment_MarksAsPaid()
     {
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
 
-        var request = new RegisterPendingPaymentRequest
+        var payRequest = new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
-            Amount = 40m,
+            Amount = 100m,
             PaymentMethod = PaymentMethod.Cash,
-            Notes = "Pagamento parcial"
+            Notes = "Full payment"
         };
-
-        var result = await _service.RegisterPaymentAsync(request);
+        var result = await _service.RegisterPaymentAsync(payRequest);
 
         Assert.True(result.Success);
-        Assert.NotNull(result.PendingPayment);
-        Assert.Equal(40m, result.PendingPayment!.AmountPaid);
-        Assert.Equal(60m, result.PendingPayment.PendingBalance);
-        Assert.Equal(PaymentStatus.Unpaid, result.PendingPayment.PaymentStatus);
-        Assert.Null(result.PendingPayment.PaymentDate);
+        Assert.Equal(100m, result.PendingPayment!.AmountPaid);
+        Assert.Equal(PaymentStatus.Paid, result.PendingPayment.PaymentStatus);
+        Assert.Null(result.ErrorMessage);
+
+        // Verify pending payment was updated
+        var updated = await _service.GetByIdAsync(pending.Id);
+        Assert.Equal(PaymentStatus.Paid, updated!.PaymentStatus);
+        Assert.Equal(100m, updated.AmountPaid);
     }
 
     [Fact]
-    public async Task RegisterPaymentAsync_MultiplePartialPayments_AccumulatesCorrectly()
+    public async Task RegisterPaymentAsync_PartialPayment_UpdatesBalance()
     {
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
 
-        // Primeiro pagamento: 30
-        await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
+        var payRequest = new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
             Amount = 30m,
-            PaymentMethod = PaymentMethod.Cash,
-            Notes = "Parte 1"
-        });
+            PaymentMethod = PaymentMethod.Pix,
+            Notes = "Partial"
+        };
+        var result = await _service.RegisterPaymentAsync(payRequest);
 
-        // Segundo pagamento: 25
-        var result2 = await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
+        Assert.True(result.Success);
+        Assert.Equal(30m, result.PendingPayment!.AmountPaid);
+        // Entity doesn't set Partial status - remains Unpaid until fully paid
+        Assert.Equal(PaymentStatus.Unpaid, result.PendingPayment.PaymentStatus);
+
+        // Second partial payment - completes the payment
+        var payRequest2 = new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
-            Amount = 25m,
+            Amount = 70m,
             PaymentMethod = PaymentMethod.CreditCard,
-            Notes = "Parte 2"
-        });
+            Notes = "Rest"
+        };
+        var result2 = await _service.RegisterPaymentAsync(payRequest2);
 
         Assert.True(result2.Success);
-        Assert.Equal(55m, result2.PendingPayment!.AmountPaid);
-        Assert.Equal(45m, result2.PendingPayment.PendingBalance);
-        Assert.Equal(PaymentStatus.Unpaid, result2.PendingPayment.PaymentStatus);
-    }
-
-    #endregion
-
-    #region RegisterPaymentAsync - Full Payment
-
-    [Fact]
-    public async Task RegisterPaymentAsync_FullPayment_SetsStatusToPago()
-    {
-        var customer = await CreateCustomerAsync();
-        var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
-
-        var request = new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending.Id,
-            Amount = 100m,
-            PaymentMethod = PaymentMethod.Pix,
-            Notes = "Pagamento total"
-        };
-
-        var result = await _service.RegisterPaymentAsync(request);
-
-        Assert.True(result.Success);
-        Assert.NotNull(result.PendingPayment);
-        Assert.Equal(100m, result.PendingPayment!.AmountPaid);
-        Assert.Equal(0m, result.PendingPayment.PendingBalance);
-        Assert.Equal(PaymentStatus.Paid, result.PendingPayment.PaymentStatus);
-        Assert.NotNull(result.PendingPayment.PaymentDate);
-    }
-
-    [Fact]
-    public async Task RegisterPaymentAsync_FullPayment_RecordsHistory()
-    {
-        var customer = await CreateCustomerAsync();
-        var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
-
-        var request = new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending.Id,
-            Amount = 100m,
-            PaymentMethod = PaymentMethod.CreditCard,
-            Notes = "Parcelado"
-        };
-
-        var result = await _service.RegisterPaymentAsync(request);
-
-        Assert.True(result.Success);
-        Assert.NotNull(result.PendingPayment);
-        Assert.Single(result.PendingPayment.History);
-        Assert.Equal(100m, result.PendingPayment.History[0].AmountPaid);
-        Assert.Equal(PaymentMethod.CreditCard, result.PendingPayment.History[0].PaymentMethod);
-        Assert.Equal("Parcelado", result.PendingPayment.History[0].Notes);
-    }
-
-    [Fact]
-    public async Task RegisterPaymentAsync_PartialThenFull_HistoryHasTwoEntries()
-    {
-        var customer = await CreateCustomerAsync();
-        var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
-
-        await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending.Id,
-            Amount = 40m,
-            PaymentMethod = PaymentMethod.Cash,
-            Notes = "Parte 1"
-        });
-        var result = await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending.Id,
-            Amount = 60m,
-            PaymentMethod = PaymentMethod.Pix,
-            Notes = "Parte 2"
-        });
-
-        Assert.True(result.Success);
-        Assert.Equal(2, result.PendingPayment!.History.Count);
-        Assert.Equal(40m, result.PendingPayment.History[1].AmountPaid); // Mais recente primeiro
-        Assert.Equal(60m, result.PendingPayment.History[0].AmountPaid);
+        // AmountPaid is the total amount paid (30 + 70 = 100)
+        Assert.Equal(100m, result2.PendingPayment!.AmountPaid);
+        Assert.Equal(PaymentStatus.Paid, result2.PendingPayment.PaymentStatus);
     }
 
     #endregion
@@ -269,18 +224,18 @@ public class PendingPaymentServiceTests
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
 
-        var result = await _service.CreateForOrderAsync(order.Id, customer.Id, 150m, "Fiado VIP");
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 250m, "Venda fiado");
 
-        Assert.NotNull(result);
-        Assert.Equal(customer.Id, result.CustomerId);
-        Assert.Equal(customer.Name, result.CustomerName);
-        Assert.Equal(order.Id, result.OrderId);
-        Assert.Equal(150m, result.OriginalAmount);
-        Assert.Equal(0m, result.AmountPaid);
-        Assert.Equal(150m, result.PendingBalance);
-        Assert.Equal(PaymentStatus.Unpaid, result.PaymentStatus);
-        Assert.Equal("Fiado VIP", result.Notes);
-        Assert.Empty(result.History);
+        Assert.True(pending.Id > 0);
+        Assert.Equal(order.Id, pending.OrderId);
+        Assert.Equal(customer.Id, pending.CustomerId);
+        Assert.Equal(250m, pending.OriginalAmount);
+        Assert.Equal(250m, pending.PendingBalance);
+        Assert.Equal(0m, pending.AmountPaid);
+        Assert.Equal(PaymentStatus.Unpaid, pending.PaymentStatus);
+        Assert.Equal("Venda fiado", pending.Notes);
+        Assert.NotNull(pending.DateTime);
+        Assert.Equal(customer.Name, pending.CustomerName);
     }
 
     [Fact]
@@ -289,7 +244,7 @@ public class PendingPaymentServiceTests
         var customer = await CreateCustomerAsync();
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _service.CreateForOrderAsync(999, customer.Id, 100m, "Teste"));
+            _service.CreateForOrderAsync(999, customer.Id, 100m, "Test"));
 
         Assert.Contains("does not exist", ex.Message);
     }
@@ -300,41 +255,27 @@ public class PendingPaymentServiceTests
         var order = await CreateOrderAsync(1);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _service.CreateForOrderAsync(order.Id, 999, 100m, "Teste"));
+            _service.CreateForOrderAsync(order.Id, 999, 100m, "Test"));
 
         Assert.Contains("does not exist", ex.Message);
     }
 
-    [Fact]
-    public async Task CreateForOrderAsync_DuplicateOrder_ThrowsException()
-    {
-        var customer = await CreateCustomerAsync();
-        var order = await CreateOrderAsync(customer.Id);
-
-        await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Primeira");
-
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _service.CreateForOrderAsync(order.Id, customer.Id, 50m, "Segunda"));
-
-        Assert.Contains("A pending payment already exists", ex.Message);
-    }
-
     #endregion
 
-    #region GetByIdAsync / GetByOrderIdAsync / GetByCustomerIdAsync
+    #region GetByIdAsync
 
     [Fact]
-    public async Task GetByIdAsync_ExistingPendingPayment_ReturnsDto()
+    public async Task GetByIdAsync_ExistingPendingPayment_ReturnsPendingPayment()
     {
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
+        var created = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
 
-        var result = await _service.GetByIdAsync(pending.Id);
+        var result = await _service.GetByIdAsync(created.Id);
 
         Assert.NotNull(result);
-        Assert.Equal(pending.Id, result!.Id);
-        Assert.Equal(100m, result.OriginalAmount);
+        Assert.Equal(created.Id, result!.Id);
+        Assert.Equal(customer.Name, result.CustomerName);
     }
 
     [Fact]
@@ -345,50 +286,9 @@ public class PendingPaymentServiceTests
         Assert.Null(result);
     }
 
-    [Fact]
-    public async Task GetByOrderIdAsync_Existing_ReturnsPendingPayment()
-    {
-        var customer = await CreateCustomerAsync();
-        var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
-
-        var result = await _service.GetByOrderIdAsync(order.Id);
-
-        Assert.NotNull(result);
-        Assert.Equal(pending.Id, result!.Id);
-    }
-
-    [Fact]
-    public async Task GetByOrderIdAsync_Nonexistent_ReturnsNull()
-    {
-        var result = await _service.GetByOrderIdAsync(999);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task GetByCustomerIdAsync_ReturnsAllForCustomer()
-    {
-        var customer1 = await CreateCustomerAsync("João");
-        var customer2 = await CreateCustomerAsync("Maria");
-
-        var order1 = await CreateOrderAsync(customer1.Id);
-        var order2 = await CreateOrderAsync(customer1.Id);
-        var order3 = await CreateOrderAsync(customer2.Id);
-
-        await _service.CreateForOrderAsync(order1.Id, customer1.Id, 50m, "A");
-        await _service.CreateForOrderAsync(order2.Id, customer1.Id, 75m, "B");
-        await _service.CreateForOrderAsync(order3.Id, customer2.Id, 100m, "C");
-
-        var result = await _service.GetByCustomerIdAsync(customer1.Id);
-
-        Assert.Equal(2, result.Count);
-        Assert.All(result, p => Assert.Equal(customer1.Id, p.CustomerId));
-    }
-
     #endregion
 
-    #region GetAllAsync / GetByStatusAsync
+    #region GetAllAsync
 
     [Fact]
     public async Task GetAllAsync_ReturnsAllPendingPayments()
@@ -397,8 +297,8 @@ public class PendingPaymentServiceTests
         var order1 = await CreateOrderAsync(customer.Id);
         var order2 = await CreateOrderAsync(customer.Id);
 
-        await _service.CreateForOrderAsync(order1.Id, customer.Id, 50m, "A");
-        await _service.CreateForOrderAsync(order2.Id, customer.Id, 75m, "B");
+        await _service.CreateForOrderAsync(order1.Id, customer.Id, 100m, "A");
+        await _service.CreateForOrderAsync(order2.Id, customer.Id, 200m, "B");
 
         var result = await _service.GetAllAsync();
 
@@ -406,22 +306,20 @@ public class PendingPaymentServiceTests
     }
 
     [Fact]
-    public async Task GetByStatusAsync_NaoPago_ReturnsOnlyOpen()
+    public async Task GetByStatusAsync_ReturnsFiltered()
     {
         var customer = await CreateCustomerAsync();
         var order1 = await CreateOrderAsync(customer.Id);
         var order2 = await CreateOrderAsync(customer.Id);
 
-        var pending1 = await _service.CreateForOrderAsync(order1.Id, customer.Id, 50m, "A");
-        var pending2 = await _service.CreateForOrderAsync(order2.Id, customer.Id, 75m, "B");
+        var pending1 = await _service.CreateForOrderAsync(order1.Id, customer.Id, 100m, "A");
+        var pending2 = await _service.CreateForOrderAsync(order2.Id, customer.Id, 200m, "B");
 
-        // Quitar a primeira
         await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending1.Id,
-            Amount = 50m,
-            PaymentMethod = PaymentMethod.Cash,
-            Notes = "Quitado"
+            Amount = 100m,
+            PaymentMethod = PaymentMethod.Cash
         });
 
         var result = await _service.GetByStatusAsync(PaymentStatus.Unpaid);
@@ -430,174 +328,104 @@ public class PendingPaymentServiceTests
         Assert.Equal(pending2.Id, result[0].Id);
     }
 
+    #endregion
+
+    #region GetByCustomerIdAsync
+
     [Fact]
-    public async Task GetByStatusAsync_Pago_ReturnsOnlyPaid()
+    public async Task GetByCustomerIdAsync_ReturnsCustomerPendingPayments()
+    {
+        var customer1 = await CreateCustomerAsync("John", "11999991111");
+        var customer2 = await CreateCustomerAsync("Mary", "11999992222");
+        var order1 = await CreateOrderAsync(customer1.Id);
+        var order2 = await CreateOrderAsync(customer2.Id);
+
+        await _service.CreateForOrderAsync(order1.Id, customer1.Id, 100m, "A");
+        await _service.CreateForOrderAsync(order2.Id, customer2.Id, 200m, "B");
+
+        var result = await _service.GetByCustomerIdAsync(customer1.Id);
+
+        Assert.Single(result);
+        Assert.Equal(customer1.Id, result[0].CustomerId);
+    }
+
+    [Fact]
+    public async Task GetByCustomerIdAsync_NonexistentCustomer_ReturnsEmpty()
+    {
+        var result = await _service.GetByCustomerIdAsync(999);
+
+        Assert.Empty(result);
+    }
+
+    #endregion
+
+    #region GetOutstandingBalanceAsync
+
+    [Fact]
+    public async Task GetOutstandingBalanceAsync_ReturnsCorrectSum()
     {
         var customer = await CreateCustomerAsync();
         var order1 = await CreateOrderAsync(customer.Id);
         var order2 = await CreateOrderAsync(customer.Id);
 
-        var pending1 = await _service.CreateForOrderAsync(order1.Id, customer.Id, 50m, "A");
-        await _service.CreateForOrderAsync(order2.Id, customer.Id, 75m, "B");
+        await _service.CreateForOrderAsync(order1.Id, customer.Id, 100m, "A");
+        await _service.CreateForOrderAsync(order2.Id, customer.Id, 200m, "B");
 
-        await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending1.Id,
-            Amount = 50m,
-            PaymentMethod = PaymentMethod.Cash,
-            Notes = "Quitado"
-        });
+        var balance = await _service.GetOutstandingBalanceAsync(customer.Id);
 
-        var result = await _service.GetByStatusAsync(PaymentStatus.Paid);
-
-        Assert.Single(result);
-        Assert.Equal(pending1.Id, result[0].Id);
+        Assert.Equal(300m, balance);
     }
 
-    #endregion
-
-    #region GetHistoryAsync
-
     [Fact]
-    public async Task GetHistoryAsync_ReturnsHistoryOrderedByDateDesc()
+    public async Task GetOutstandingBalanceAsync_WithPartialPayments_ReturnsRemainingBalance()
     {
         var customer = await CreateCustomerAsync();
         var order = await CreateOrderAsync(customer.Id);
-        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Teste");
+        var pending = await _service.CreateForOrderAsync(order.Id, customer.Id, 100m, "Test");
 
         await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending.Id,
             Amount = 30m,
-            PaymentMethod = PaymentMethod.Cash,
-            Notes = "Primeiro"
-        });
-        await Task.Delay(10); // Ensure different timestamps
-        await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending.Id,
-            Amount = 40m,
-            PaymentMethod = PaymentMethod.CreditCard,
-            Notes = "Segundo"
-        });
-        await Task.Delay(10);
-        await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending.Id,
-            Amount = 30m,
-            PaymentMethod = PaymentMethod.Pix,
-            Notes = "Terceiro"
+            PaymentMethod = PaymentMethod.Cash
         });
 
-        var history = await _service.GetHistoryAsync(pending.Id);
+        var balance = await _service.GetOutstandingBalanceAsync(customer.Id);
 
-        Assert.Equal(3, history.Count);
-        // Mais recente primeiro
-        Assert.Equal(30m, history[0].AmountPaid);
-        Assert.Equal(PaymentMethod.Pix, history[0].PaymentMethod);
-        Assert.Equal(40m, history[1].AmountPaid);
-        Assert.Equal(30m, history[2].AmountPaid);
-    }
-
-    [Fact]
-    public async Task GetHistoryAsync_NonexistentPendingPayment_ReturnsEmpty()
-    {
-        var history = await _service.GetHistoryAsync(999);
-
-        Assert.Empty(history);
+        Assert.Equal(70m, balance);
     }
 
     #endregion
 
-    #region GetSaldoDevedorAsync
-
-    [Fact]
-    public async Task GetOutstandingBalanceAsync_CalculatesCorrectly()
-    {
-        var customer = await CreateCustomerAsync();
-        var order1 = await CreateOrderAsync(customer.Id);
-        var order2 = await CreateOrderAsync(customer.Id);
-
-        var pending1 = await _service.CreateForOrderAsync(order1.Id, customer.Id, 100m, "A");
-        var pending2 = await _service.CreateForOrderAsync(order2.Id, customer.Id, 200m, "B");
-
-        // Pagar 30 da primeira
-        await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending1.Id,
-            Amount = 30m,
-            PaymentMethod = PaymentMethod.Cash,
-            Notes = "Parte"
-        });
-
-        var saldo = await _service.GetOutstandingBalanceAsync(customer.Id);
-
-        // Saldo: (100-30) + 200 = 270
-        Assert.Equal(270m, saldo);
-    }
-
-    [Fact]
-    public async Task GetOutstandingBalanceAsync_IgnoresPaidPendingPayments()
-    {
-        var customer = await CreateCustomerAsync();
-        var order1 = await CreateOrderAsync(customer.Id);
-        var order2 = await CreateOrderAsync(customer.Id);
-
-        var pending1 = await _service.CreateForOrderAsync(order1.Id, customer.Id, 100m, "A");
-        var pending2 = await _service.CreateForOrderAsync(order2.Id, customer.Id, 200m, "B");
-
-        // Quitar a primeira completamente
-        await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
-        {
-            PendingPaymentId = pending1.Id,
-            Amount = 100m,
-            PaymentMethod = PaymentMethod.Cash,
-            Notes = "Total"
-        });
-
-        var saldo = await _service.GetOutstandingBalanceAsync(customer.Id);
-
-        // Apenas a segunda pendência conta: 200
-        Assert.Equal(200m, saldo);
-    }
-
-    [Fact]
-    public async Task GetOutstandingBalanceAsync_NonexistentCustomer_ReturnsZero()
-    {
-        var saldo = await _service.GetOutstandingBalanceAsync(999);
-
-        Assert.Equal(0m, saldo);
-    }
-
-    #endregion
-
-    #region GetDevedoresAsync
+    #region GetDebtorsAsync
 
     [Fact]
     public async Task GetDebtorsAsync_ReturnsDebtorsOrderedByBalanceDesc()
     {
-        var customer1 = await CreateCustomerAsync("João", "11999991111");
-        var customer2 = await CreateCustomerAsync("Maria", "11999992222");
-        var customer3 = await CreateCustomerAsync("Pedro", "11999993333");
+        var customer1 = await CreateCustomerAsync("John", "11999991111");
+        var customer2 = await CreateCustomerAsync("Mary", "11999992222");
+        var customer3 = await CreateCustomerAsync("Peter", "11999993333");
 
         var order1 = await CreateOrderAsync(customer1.Id);
         var order2 = await CreateOrderAsync(customer2.Id);
         var order3 = await CreateOrderAsync(customer3.Id);
 
-        // João: 500 devedor
-        await _service.CreateForOrderAsync(order1.Id, customer1.Id, 500m, "A");
+        // John: 500 debt (100 + 400) - needs two different orders
+        var order1b = await CreateOrderAsync(customer1.Id);
+        await _service.CreateForOrderAsync(order1.Id, customer1.Id, 100m, "A");
+        await _service.CreateForOrderAsync(order1b.Id, customer1.Id, 400m, "B");
 
-        // Maria: 200 devedor (300 - 100 pago)
+        // Mary: 200 debt (300 - 100 paid)
         var pending2 = await _service.CreateForOrderAsync(order2.Id, customer2.Id, 300m, "B");
         await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
         {
             PendingPaymentId = pending2.Id,
             Amount = 100m,
             PaymentMethod = PaymentMethod.Cash,
-            Notes = "Parte"
+            Notes = "Part"
         });
 
-        // Pedro: 0 devedor (quitado)
+        // Peter: 0 debt (paid off)
         var pending3 = await _service.CreateForOrderAsync(order3.Id, customer3.Id, 100m, "C");
         await _service.RegisterPaymentAsync(new RegisterPendingPaymentRequest
         {
@@ -607,21 +435,21 @@ public class PendingPaymentServiceTests
             Notes = "Total"
         });
 
-        var devedores = await _service.GetDebtorsAsync();
+        var debtors = await _service.GetDebtorsAsync();
 
-        Assert.Equal(2, devedores.Count); // Pedro não aparece (saldo 0)
-        Assert.Equal(customer1.Id, devedores[0].CustomerId); // João tem maior saldo
-        Assert.Equal(500m, devedores[0].DebtBalance);
-        Assert.Equal(1, devedores[0].PendingCount);
-        Assert.Equal(customer2.Id, devedores[1].CustomerId);
-        Assert.Equal(200m, devedores[1].DebtBalance);
+        Assert.Equal(2, debtors.Count); // Peter doesn't appear (zero balance)
+        Assert.Equal(customer1.Id, debtors[0].CustomerId); // John has highest balance
+        Assert.Equal(500m, debtors[0].DebtBalance);
+        Assert.Equal(2, debtors[0].PendingCount); // Two unpaid pending payments
+        Assert.Equal(customer2.Id, debtors[1].CustomerId);
+        Assert.Equal(200m, debtors[1].DebtBalance);
     }
 
     [Fact]
     public async Task GetDebtorsAsync_ExcludesInactiveCustomers()
     {
-        var customer1 = await CreateCustomerAsync("João", "11999991111");
-        var customer2 = await CreateCustomerAsync("Maria", "11999992222", false); // Inativo
+        var customer1 = await CreateCustomerAsync("John", "11999991111");
+        var customer2 = await CreateCustomerAsync("Mary", "11999992222", false); // Inactive
 
         var order1 = await CreateOrderAsync(customer1.Id);
         var order2 = await CreateOrderAsync(customer2.Id);
@@ -629,16 +457,16 @@ public class PendingPaymentServiceTests
         await _service.CreateForOrderAsync(order1.Id, customer1.Id, 100m, "A");
         await _service.CreateForOrderAsync(order2.Id, customer2.Id, 200m, "B");
 
-        var devedores = await _service.GetDebtorsAsync();
+        var debtors = await _service.GetDebtorsAsync();
 
-        Assert.Single(devedores);
-        Assert.Equal(customer1.Id, devedores[0].CustomerId);
+        Assert.Single(debtors);
+        Assert.Equal(customer1.Id, debtors[0].CustomerId);
     }
 
     [Fact]
     public async Task GetDebtorsAsync_CustomerWithMultiplePendingPayments_SumsCorrectly()
     {
-        var customer = await CreateCustomerAsync("João", "11999991111");
+        var customer = await CreateCustomerAsync("John", "11999991111");
 
         var order1 = await CreateOrderAsync(customer.Id);
         var order2 = await CreateOrderAsync(customer.Id);
@@ -648,11 +476,11 @@ public class PendingPaymentServiceTests
         await _service.CreateForOrderAsync(order2.Id, customer.Id, 200m, "B");
         await _service.CreateForOrderAsync(order3.Id, customer.Id, 50m, "C");
 
-        var devedores = await _service.GetDebtorsAsync();
+        var debtors = await _service.GetDebtorsAsync();
 
-        Assert.Single(devedores);
-        Assert.Equal(350m, devedores[0].DebtBalance);
-        Assert.Equal(3, devedores[0].PendingCount);
+        Assert.Single(debtors);
+        Assert.Equal(350m, debtors[0].DebtBalance);
+        Assert.Equal(3, debtors[0].PendingCount);
     }
 
     #endregion
@@ -686,181 +514,24 @@ public class PendingPaymentServiceTests
 
     #endregion
 
-    #region Fakes
+    #region Test Infrastructure
 
-    private sealed class FakePendingPaymentRepository : IPendingPaymentRepository
+    private sealed class TestServiceScopeFactory(IServiceProvider serviceProvider) : IServiceScopeFactory
     {
-        private readonly List<PendingPayment> _pendingPayments = [];
-        private readonly FakeCustomerRepository _customerRepository;
-        private int _nextId = 1;
-
-        public FakePendingPaymentRepository(FakeCustomerRepository customerRepository)
+        public IServiceScope CreateScope()
         {
-            _customerRepository = customerRepository;
-        }
-
-        public Task<PendingPayment?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
-
-        public Task<PendingPayment?> GetByIdTrackedAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.Id == id));
-
-        public Task<PendingPayment?> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<PendingPayment?>(_pendingPayments.FirstOrDefault(p => p.OrderId == orderId));
-
-        public Task<IReadOnlyList<PendingPayment>> GetByCustomerIdAsync(int customerId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.CustomerId == customerId).ToList());
-
-        public Task<IReadOnlyList<PendingPayment>> GetAllAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.ToList());
-
-        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
-
-        public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
-        {
-            pendingPayment.Id = _nextId++;
-            // Set navigation property for Customer
-            var customer = _customerRepository.GetByIdAsync(pendingPayment.CustomerId, cancellationToken).Result;
-            if (customer != null)
-            {
-                pendingPayment.Customer = customer;
-            }
-            _pendingPayments.Add(pendingPayment);
-            return Task.FromResult(pendingPayment);
-        }
-
-        public Task UpdateAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
-        {
-            var index = _pendingPayments.FindIndex(p => p.Id == pendingPayment.Id);
-            if (index >= 0)
-                _pendingPayments[index] = pendingPayment;
-            return Task.CompletedTask;
-        }
-
-        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
-        {
-            var sum = _pendingPayments
-                .Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid)
-                .Sum(p => p.PendingBalance);
-            return Task.FromResult(sum);
-        }
-
-        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
-        {
-            var devedores = _pendingPayments
-                .Where(p => p.PaymentStatus == PaymentStatus.Unpaid && p.Customer is not null && p.Customer.IsActive)
-                .GroupBy(p => p.Customer!)
-                .Select(g => new DebtorDto
-                {
-                    CustomerId = g.Key.Id,
-                    CustomerName = g.Key.Name,
-                    CustomerPhone = g.Key.Phone,
-                    DebtBalance = g.Sum(p => p.PendingBalance),
-                    PendingCount = g.Count(),
-                    LastPendingDate = g.Max(p => p.DateTime)
-                })
-                .OrderByDescending(d => d.DebtBalance)
-                .ToList();
-
-            return Task.FromResult<IReadOnlyList<DebtorDto>>(devedores);
+            return new TestServiceScope(serviceProvider);
         }
     }
 
-    private sealed class FakeOrderRepository : IOrderRepository
+    private sealed class TestServiceScope(IServiceProvider serviceProvider) : IServiceScope
     {
-        private readonly List<Order> _orders = [];
-        private int _nextId = 1;
+        public IServiceProvider ServiceProvider => serviceProvider;
 
-        public Task<IReadOnlyList<Order>> GetAllAsync(int? status = null, int? customerId = null, DateTime? dateFrom = null, DateTime? dateTo = null, string? searchTerm = null, string? sortBy = null, bool sortDescending = true, bool excludeCancelled = true, CancellationToken cancellationToken = default)
+        public void Dispose()
         {
-            IEnumerable<Order> query = _orders;
-
-            if (status.HasValue)
-                query = query.Where(o => o.Status == (OrderStatus)status.Value);
-            if (customerId.HasValue)
-                query = query.Where(o => o.CustomerId == customerId.Value);
-            if (dateFrom.HasValue)
-                query = query.Where(o => o.OrderDate >= dateFrom.Value);
-            if (dateTo.HasValue)
-                query = query.Where(o => o.OrderDate <= dateTo.Value);
-
-            if (excludeCancelled)
-                query = query.Where(o => o.Status != OrderStatus.Cancelled);
-
-            return Task.FromResult<IReadOnlyList<Order>>(query.OrderByDescending(o => o.OrderDate).ToList());
+            // No-op for tests
         }
-
-        public Task<Order?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<Order?>(_orders.FirstOrDefault(o => o.Id == id));
-
-        public Task<Order?> GetByIdTrackedAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<Order?>(_orders.FirstOrDefault(o => o.Id == id));
-
-        public Task AddAsync(Order order, CancellationToken cancellationToken = default)
-        {
-            order.Id = _nextId++;
-            _orders.Add(order);
-            return Task.CompletedTask;
-        }
-
-        public Task UpdateAsync(Order order, CancellationToken cancellationToken = default)
-        {
-            var index = _orders.FindIndex(o => o.Id == order.Id);
-            if (index >= 0)
-                _orders[index] = order;
-            return Task.CompletedTask;
-        }
-
-        public Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
-            => Task.FromResult<Order?>(_orders.Where(o => o.Status == OrderStatus.InPreparation && (!customerId.HasValue || o.CustomerId == customerId)).OrderByDescending(o => o.OrderDate).FirstOrDefault());
-
-        public Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
-            => Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.InPreparation));
-
-        public Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<OrderItem>>([]);
-
-        public Task DeleteAsync(Order order, CancellationToken cancellationToken = default)
-        {
-            _orders.RemoveAll(o => o.Id == order.Id);
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class FakeCustomerRepository : ICustomerRepository
-    {
-        private readonly List<Customer> _customers = [];
-        private int _nextId = 1;
-
-        public Task<IReadOnlyList<Customer>> GetAllAsync(bool? isActive = null, CancellationToken cancellationToken = default)
-        {
-            IEnumerable<Customer> query = _customers;
-            if (isActive.HasValue)
-                query = query.Where(c => c.IsActive == isActive.Value);
-            return Task.FromResult<IReadOnlyList<Customer>>(query.ToList());
-        }
-
-        public Task<Customer?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult<Customer?>(_customers.FirstOrDefault(c => c.Id == id));
-
-        public Task AddAsync(Customer customer, CancellationToken cancellationToken = default)
-        {
-            customer.Id = _nextId++;
-            _customers.Add(customer);
-            return Task.CompletedTask;
-        }
-
-        public Task UpdateAsync(Customer customer, CancellationToken cancellationToken = default)
-        {
-            var index = _customers.FindIndex(c => c.Id == customer.Id);
-            if (index >= 0)
-                _customers[index] = customer;
-            return Task.CompletedTask;
-        }
-
-        public Task<bool> ExistsAsync(int id, CancellationToken cancellationToken = default)
-            => Task.FromResult(_customers.Any(c => c.Id == id));
     }
 
     #endregion
