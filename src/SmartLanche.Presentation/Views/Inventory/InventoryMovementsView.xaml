@@ -190,7 +190,7 @@
                                Foreground="#64748B"
                                Margin="0,0,0,4"/>
                     <controls:StatusFilterComboBox EnumType="{x:Type domainEnums:InventoryMovementType}"
-                                                   SelectedValue="{Binding Filter.Tipo, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                   SelectedValue="{Binding FilterTipo, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                    IncludeAllOption="True"
                                                    AllOptionText="Todos"
                                                    UseEnumDescription="True"/>
