@@ -13,7 +13,7 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
     private readonly IToastNotificationService _toastService;
 
     private StockStatus? _filterStatus;
-    private InventoryMovementType? _filterTipo;
+    private InventoryMovementType? _filterType;
     private InventoryMovementFilter _filter = new(
         ItemId: null,
         FromDate: DateTime.Today.AddDays(-30),
@@ -44,12 +44,12 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
         }
     }
 
-    public InventoryMovementType? FilterTipo
+    public InventoryMovementType? FilterType
     {
-        get => _filterTipo;
+        get => _filterType;
         set
         {
-            if (SetProperty(ref _filterTipo, value))
+            if (SetProperty(ref _filterType, value))
             {
                 Filter = Filter with { Tipo = value };
                 _ = LoadAsync();
@@ -152,7 +152,7 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
             Page: 1,
             PageSize: 50);
 
-        FilterTipo = null;
+        FilterType = null;
         SearchText = string.Empty;
         FilterStatus = null;
         LoadCommand.Execute(null);
