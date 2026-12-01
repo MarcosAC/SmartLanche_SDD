@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
@@ -21,6 +22,7 @@ public class CustomerServiceTests : IDisposable
         _pendingPaymentRepository = new FakePendingPaymentRepository(_customerRepository);
         services.AddSingleton<ICustomerRepository>(_customerRepository);
         services.AddSingleton<IPendingPaymentRepository>(_pendingPaymentRepository);
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         _serviceProvider = services.BuildServiceProvider();
 
         _service = new CustomerService(_serviceProvider.GetRequiredService<IServiceScopeFactory>(), _pendingPaymentRepository);
@@ -511,5 +513,19 @@ public class CustomerServiceTests : IDisposable
                 .ToList();
             return Task.FromResult<IReadOnlyList<DebtorDto>>(devedores);
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 }

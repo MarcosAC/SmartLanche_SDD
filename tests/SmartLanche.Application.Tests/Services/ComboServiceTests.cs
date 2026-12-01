@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,6 +27,7 @@ public class ComboServiceTests
         services.AddSingleton<IProductRepository>(productRepository);
         services.AddSingleton<IOrderRepository>(orderRepository);
         services.AddSingleton<IOrderService>(orderService);
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         var serviceProvider = services.BuildServiceProvider();
 
         var service = new ComboService(
@@ -1290,5 +1292,19 @@ public class ComboServiceTests
                 }).ToList()
             };
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 }

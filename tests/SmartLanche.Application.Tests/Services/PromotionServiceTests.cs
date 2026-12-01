@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,6 +30,7 @@ public class PromotionServiceTests : IDisposable
         services.AddSingleton<IProductRepository>(_productRepository);
         services.AddSingleton<ICategoryRepository>(_categoryRepository);
         services.AddSingleton<IOrderRepository>(_orderRepository);
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         _serviceProvider = services.BuildServiceProvider();
 
         _service = new PromotionService(
@@ -650,5 +652,19 @@ public class PromotionServiceTests : IDisposable
             _orders.RemoveAll(o => o.Id == order.Id);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 }
