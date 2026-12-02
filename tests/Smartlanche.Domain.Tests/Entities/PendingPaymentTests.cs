@@ -95,7 +95,7 @@ public class PendingPaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => pending.RegisterPayment(30m, PaymentMethod.Cash));
-        Assert.Contains("exceeds pending balance", ex.Message);
+        Assert.Contains("excede o saldo pendente", ex.Message);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public class PendingPaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => pending.RegisterPayment(0m, PaymentMethod.Cash));
-        Assert.Contains("greater than zero", ex.Message);
+        Assert.Contains("maior que zero", ex.Message);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public class PendingPaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => pending.RegisterPayment(-10m, PaymentMethod.Cash));
-        Assert.Contains("greater than zero", ex.Message);
+        Assert.Contains("maior que zero", ex.Message);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class PendingPaymentTests
         };
 
         var ex = Assert.Throws<InvalidOperationException>(() => pending.RegisterPayment(10m, PaymentMethod.Cash));
-        Assert.Contains("already paid", ex.Message);
+        Assert.Contains("já foi pago", ex.Message);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class PendingPaymentTests
         pending.Cancel("Customer gave up");
 
         Assert.Equal(PaymentStatus.Unpaid, pending.PaymentStatus);
-        Assert.Contains("CANCELLED: Customer gave up", pending.Notes);
+        Assert.Contains("CANCELADO: Customer gave up", pending.Notes);
         Assert.Contains("Original", pending.Notes);
     }
 
@@ -176,7 +176,7 @@ public class PendingPaymentTests
         };
 
         var ex = Assert.Throws<InvalidOperationException>(() => pending.Cancel("Attempt to cancel"));
-        Assert.Contains("Cannot cancel", ex.Message);
+        Assert.Contains("Não é possível cancelar", ex.Message);
     }
 
     [Fact]

@@ -23,7 +23,7 @@ public class PendingPaymentService : ScopedServiceBase, IPendingPaymentService
 
             if (pendingPayment is null)
             {
-                return new RegisterPendingPaymentResult { Success = false, PendingPayment = null, ErrorMessage = "Pending payment not found." };
+                return new RegisterPendingPaymentResult { Success = false, PendingPayment = null, ErrorMessage = "Pagamento pendente não encontrado." };
             }
 
             try
@@ -147,14 +147,14 @@ public class PendingPaymentService : ScopedServiceBase, IPendingPaymentService
 
             if (order is null)
             {
-                throw new InvalidOperationException("The specified order does not exist.");
+                throw new InvalidOperationException("O pedido especificado não existe.");
             }
 
             var customer = await customerRepository.GetByIdAsync(customerId, ct);
 
             if (customer is null)
             {
-                throw new InvalidOperationException("The specified customer does not exist.");
+                throw new InvalidOperationException("O cliente especificado não existe.");
             }
 
             // Check if there's already a pending payment for this order
@@ -162,7 +162,7 @@ public class PendingPaymentService : ScopedServiceBase, IPendingPaymentService
 
             if (existing is not null)
             {
-                throw new InvalidOperationException("A pending payment already exists for this order.");
+                throw new InvalidOperationException("Já existe um pagamento pendente para este pedido.");
             }
 
             var pendingPayment = new PendingPayment

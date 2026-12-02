@@ -33,7 +33,7 @@ public class PaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => payment.Validate(35m));
-        Assert.Contains("insufficient", ex.Message);
+        Assert.Contains("insuficiente", ex.Message);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class PaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => payment.Validate(35m));
-        Assert.Contains("equal order total", ex.Message);
+        Assert.Contains("igual ao total do pedido", ex.Message);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public class PaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => payment.Validate(120m));
-        Assert.Contains("exceed 12", ex.Message);
+        Assert.Contains("exceder 12", ex.Message);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class PaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => payment.Validate(120m));
-        Assert.Contains("greater than or equal to 1", ex.Message);
+        Assert.Contains("maior ou igual a 1", ex.Message);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public class PaymentTests
         };
 
         var ex = Assert.Throws<ArgumentException>(() => payment.Validate(35m));
-        Assert.Contains("greater than zero", ex.Message);
+        Assert.Contains("maior que zero", ex.Message);
     }
 
     [Fact]
@@ -184,6 +184,6 @@ public class PaymentTests
         payment.Reverse("First reversal");
 
         var ex = Assert.Throws<InvalidOperationException>(() => payment.Reverse("Second reversal"));
-        Assert.Contains("already been reversed", ex.Message);
+        Assert.Contains("já foi estornado", ex.Message);
     }
 }

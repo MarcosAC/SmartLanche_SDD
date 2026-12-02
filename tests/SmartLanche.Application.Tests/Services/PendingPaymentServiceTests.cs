@@ -57,7 +57,7 @@ public class PendingPaymentServiceTests
         var result = await _service.RegisterPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("not found", result.ErrorMessage!);
+        Assert.Contains("não encontrado", result.ErrorMessage!);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class PendingPaymentServiceTests
         var result = await _service.RegisterPaymentAsync(payRequest2);
 
         Assert.False(result.Success);
-        Assert.Contains("already paid", result.ErrorMessage!);
+        Assert.Contains("já foi pago", result.ErrorMessage!);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public class PendingPaymentServiceTests
         var result = await _service.RegisterPaymentAsync(payRequest);
 
         Assert.False(result.Success);
-        Assert.Contains("exceeds", result.ErrorMessage!);
+        Assert.Contains("excede", result.ErrorMessage!);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class PendingPaymentServiceTests
         var result = await _service.RegisterPaymentAsync(payRequest);
 
         Assert.False(result.Success);
-        Assert.Contains("greater than zero", result.ErrorMessage!);
+        Assert.Contains("maior que zero", result.ErrorMessage!);
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public class PendingPaymentServiceTests
         var result = await _service.RegisterPaymentAsync(payRequest);
 
         Assert.False(result.Success);
-        Assert.Contains("greater than zero", result.ErrorMessage!);
+        Assert.Contains("maior que zero", result.ErrorMessage!);
     }
 
     #endregion
@@ -251,7 +251,7 @@ public class PendingPaymentServiceTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.CreateForOrderAsync(999, customer.Id, 100m, "Test"));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public class PendingPaymentServiceTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.CreateForOrderAsync(order.Id, 999, 100m, "Test"));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     #endregion

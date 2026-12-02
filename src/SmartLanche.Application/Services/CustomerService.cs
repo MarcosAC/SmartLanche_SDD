@@ -15,7 +15,7 @@ public class CustomerService : CrudServiceBase<Customer, CustomerDto, CreateCust
         _pendingPaymentRepository = pendingPaymentRepository ?? throw new ArgumentNullException(nameof(pendingPaymentRepository));
     }
 
-    protected override string GetEntityName() => "Customer";
+    protected override string GetEntityName() => "Cliente";
 
     protected override async Task<IReadOnlyList<Customer>> GetAllEntitiesAsync(ICustomerRepository repository, bool? isActive, CancellationToken cancellationToken)
     {
@@ -85,27 +85,27 @@ public class CustomerService : CrudServiceBase<Customer, CustomerDto, CreateCust
     {
         if (string.IsNullOrWhiteSpace(name))
         {
-            throw new ArgumentException("Customer name is required.", nameof(name));
+            throw new ArgumentException("O nome do cliente é obrigatório.", nameof(name));
         }
 
         if (name.Trim().Length > 150)
         {
-            throw new ArgumentException("Customer name must be at most 150 characters.", nameof(name));
+            throw new ArgumentException("O nome do cliente deve ter no máximo 150 caracteres.", nameof(name));
         }
 
         if (phone is not null && phone.Length > 20)
         {
-            throw new ArgumentException("Customer phone must be at most 20 characters.", nameof(phone));
+            throw new ArgumentException("O telefone do cliente deve ter no máximo 20 caracteres.", nameof(phone));
         }
 
         if (notes is not null && notes.Length > 500)
         {
-            throw new ArgumentException("Customer notes must be at most 500 characters.", nameof(notes));
+            throw new ArgumentException("As observações do cliente devem ter no máximo 500 caracteres.", nameof(notes));
         }
 
         if (creditLimit < 0)
         {
-            throw new ArgumentException("Credit limit cannot be negative.", nameof(creditLimit));
+            throw new ArgumentException("O limite de crédito não pode ser negativo.", nameof(creditLimit));
         }
 
         return Task.CompletedTask;

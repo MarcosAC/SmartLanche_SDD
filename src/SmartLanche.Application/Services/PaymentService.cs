@@ -24,12 +24,12 @@ public class PaymentService : ScopedServiceBase, IPaymentService
 
             if (order is null)
             {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "The specified order does not exist." };
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pedido especificado não existe." };
             }
 
             if (order.Status != OrderStatus.InPreparation && order.Status != OrderStatus.Ready)
             {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Only orders in preparation or ready can receive payment." };
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Apenas pedidos em preparação ou prontos podem receber pagamento." };
             }
 
             try
@@ -108,12 +108,12 @@ public class PaymentService : ScopedServiceBase, IPaymentService
 
             if (payment is null)
             {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment not found." };
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Pagamento não encontrado." };
             }
 
             if (payment.IsReversed)
             {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Payment has already been reversed." };
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pagamento já foi estornado." };
             }
 
             try

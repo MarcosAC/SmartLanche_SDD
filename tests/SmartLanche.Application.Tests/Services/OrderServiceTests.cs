@@ -116,7 +116,7 @@ public class OrderServiceTests : IDisposable
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(request));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class OrderServiceTests : IDisposable
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(request));
 
-        Assert.Contains("Inactive customer cannot place orders", ex.Message);
+        Assert.Contains("Cliente inativo não pode realizar pedidos", ex.Message);
     }
 
     [Fact]
@@ -260,7 +260,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.AddItemAsync(new AddOrderItemRequest { OrderId = 999, ProductId = product.Id, Quantity = 1 }));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = 999, Quantity = 1 }));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 }));
 
-        Assert.Contains("inactive product", ex.Message);
+        Assert.Contains("produto inativo", ex.Message);
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 0 }));
 
-        Assert.Contains("greater than zero", ex.Message);
+        Assert.Contains("maior que zero", ex.Message);
     }
 
     [Fact]
@@ -312,7 +312,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.AddItemAsync(new AddOrderItemRequest { OrderId = order.Id, ProductId = product.Id, Quantity = 1 }));
 
-        Assert.Contains("Only open or in-preparation orders can be modified", ex.Message);
+        Assert.Contains("Apenas pedidos abertos ou em preparação podem ser modificados", ex.Message);
     }
 
     [Fact]
@@ -336,7 +336,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.RemoveItemAsync(999, 1));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.RemoveItemAsync(order.Id, 999));
 
-        Assert.Contains("Item not found in order", ex.Message);
+        Assert.Contains("Item não encontrado no pedido", ex.Message);
     }
 
     [Fact]
@@ -365,7 +365,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.RemoveItemAsync(order.Id, itemId));
 
-        Assert.Contains("Only open or in-preparation orders can be modified", ex.Message);
+        Assert.Contains("Apenas pedidos abertos ou em preparação podem ser modificados", ex.Message);
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = 999, OrderItemId = 1, Quantity = 5 }));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     [Fact]
@@ -400,7 +400,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = order.Id, OrderItemId = 999, Quantity = 5 }));
 
-        Assert.Contains("Item not found in order", ex.Message);
+        Assert.Contains("Item não encontrado no pedido", ex.Message);
     }
 
     [Fact]
@@ -415,7 +415,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = order.Id, OrderItemId = itemId, Quantity = 0 }));
 
-        Assert.Contains("greater than zero", ex.Message);
+        Assert.Contains("maior que zero", ex.Message);
     }
 
     [Fact]
@@ -433,7 +433,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.UpdateItemQuantityAsync(new UpdateOrderItemRequest { OrderId = order.Id, OrderItemId = itemId, Quantity = 5 }));
 
-        Assert.Contains("Only open or in-preparation orders can be modified", ex.Message);
+        Assert.Contains("Apenas pedidos abertos ou em preparação podem ser modificados", ex.Message);
     }
 
     [Fact]
@@ -483,7 +483,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.CloseAsync(new CloseOrderRequest { OrderId = 999, PaymentMethod = PaymentMethod.Cash, AmountPaid = 50m }));
 
-        Assert.Contains("does not exist", ex.Message);
+        Assert.Contains("não existe", ex.Message);
     }
 
     [Fact]
@@ -495,7 +495,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 50m }));
 
-        Assert.Contains("without items", ex.Message);
+        Assert.Contains("sem itens", ex.Message);
     }
 
     [Fact]
@@ -511,7 +511,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = PaymentMethod.Cash, AmountPaid = 10m }));
 
-        Assert.Contains("insufficient", ex.Message);
+        Assert.Contains("insuficiente", ex.Message);
 
         // Order should still be open
         var orderCheck = await _service.GetByIdAsync(order.Id);
@@ -537,7 +537,7 @@ public class OrderServiceTests : IDisposable
                 AmountPaid = 60m
             }));
 
-        Assert.Contains("Credit limit exceeded", ex.Message);
+        Assert.Contains("Limite de crédito excedido", ex.Message);
     }
 
     [Fact]
@@ -564,7 +564,7 @@ public class OrderServiceTests : IDisposable
                 AmountPaid = 25m
             }));
 
-        Assert.Contains("Inactive customer cannot place orders on account", ex.Message);
+        Assert.Contains("Cliente inativo não pode realizar pedidos a prazo", ex.Message);
     }
 
     [Fact]
@@ -597,7 +597,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.CloseAsync(new CloseOrderRequest { OrderId = order.Id, PaymentMethod = null }));
 
-        Assert.Contains("Only ready orders can be finalized", ex.Message);
+        Assert.Contains("Apenas pedidos prontos podem ser finalizados", ex.Message);
     }
 
     [Fact]
@@ -659,7 +659,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.CancelAsync(new CancelOrderRequest { OrderId = order.Id }));
 
-        Assert.Contains("already been cancelled", ex.Message);
+        Assert.Contains("já foi cancelado", ex.Message);
     }
 
     [Fact]
@@ -693,7 +693,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.MarkAsReadyAsync(order.Id));
 
-        Assert.Contains("Only orders in preparation can be marked as ready", ex.Message);
+        Assert.Contains("Apenas pedidos em preparação podem ser marcados como prontos", ex.Message);
     }
 
     [Fact]
@@ -719,7 +719,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.FinalizeAsync(order.Id));
 
-        Assert.Contains("Only ready orders can be finalized", ex.Message);
+        Assert.Contains("Apenas pedidos prontos podem ser finalizados", ex.Message);
     }
 
     [Fact]
@@ -742,7 +742,7 @@ public class OrderServiceTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _service.StartPreparationAsync(order.Id));
 
-        Assert.Contains("Only open orders can start preparation", ex.Message);
+        Assert.Contains("Apenas pedidos abertos podem iniciar preparação", ex.Message);
     }
 
     [Fact]

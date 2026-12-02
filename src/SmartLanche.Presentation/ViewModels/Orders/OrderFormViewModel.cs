@@ -257,7 +257,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
 
     public decimal TotalAmount => _order?.TotalAmount ?? 0;
 
-    public string Status => _order?.Status.ToString() ?? "New";
+    public string Status => _order?.Status.ToString() ?? "Novo";
 
     public bool CanAddItems => (_order is null || _order.Status == OrderStatus.Open || _order.Status == OrderStatus.InPreparation) && !IsLoading;
 
@@ -605,7 +605,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             var combo = await _comboService.GetByIdAsync(comboId);
             if (combo is null)
             {
-                _toastService.ShowError("Combo not found.");
+                _toastService.ShowError("Combo não encontrado.");
                 return;
             }
 
@@ -633,7 +633,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanAddItems));
             UpdateCommandStates();
 
-            _toastService.ShowSuccess($"Combo '{combo.Name}' added to order.");
+            _toastService.ShowSuccess($"Combo '{combo.Name}' adicionado ao pedido.");
         }
         catch (Exception ex)
         {
@@ -699,7 +699,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanAddItems));
             UpdateCommandStates();
 
-            _toastService.ShowSuccess("Order marked as ready.");
+            _toastService.ShowSuccess("Pedido marcado como pronto.");
             WasSaved = true;
             RequestClose?.Invoke();
         }
@@ -718,8 +718,8 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
         if (_order is null || CanCancelOrder == false || IsLoading) return;
 
         var result = MessageBox.Show(
-            "Are you sure you want to cancel this order?",
-            "Confirm cancellation",
+            "Tem certeza que deseja cancelar este pedido?",
+            "Confirmar cancelamento",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
@@ -738,7 +738,7 @@ public sealed class OrderFormViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanAddItems));
             UpdateCommandStates();
 
-            _toastService.ShowSuccess("Order cancelled.");
+            _toastService.ShowSuccess("Pedido cancelado.");
             WasSaved = true;
             RequestClose?.Invoke();
         }

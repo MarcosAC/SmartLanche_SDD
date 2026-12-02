@@ -34,17 +34,17 @@ public class PendingPayment
     {
         if (PaymentStatus == PaymentStatus.Paid)
         {
-            throw new InvalidOperationException("Pending payment is already paid.");
+            throw new InvalidOperationException("O pagamento pendente já foi pago.");
         }
 
         if (amount <= 0)
         {
-            throw new ArgumentException("Payment amount must be greater than zero.", nameof(amount));
+            throw new ArgumentException("O valor do pagamento deve ser maior que zero.", nameof(amount));
         }
 
         if (amount > PendingBalance)
         {
-            throw new ArgumentException($"Amount (R$ {amount:N2}) exceeds pending balance (R$ {PendingBalance:N2}).", nameof(amount));
+            throw new ArgumentException($"Valor (R$ {amount:N2}) excede o saldo pendente (R$ {PendingBalance:N2}).", nameof(amount));
         }
 
         AmountPaid += amount;
@@ -71,11 +71,11 @@ public class PendingPayment
     {
         if (PaymentStatus == PaymentStatus.Paid)
         {
-            throw new InvalidOperationException("Cannot cancel already paid pending payment.");
+            throw new InvalidOperationException("Não é possível cancelar pagamento pendente já pago.");
         }
 
         PaymentStatus = PaymentStatus.Unpaid;
-        Notes = $"CANCELLED: {reason}. {Notes}".Trim();
+        Notes = $"CANCELADO: {reason}. {Notes}".Trim();
     }
 }
 

@@ -93,7 +93,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("insufficient", result.ErrorMessage!);
+        Assert.Contains("insuficiente", result.ErrorMessage!);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("greater than zero", result.ErrorMessage!);
+        Assert.Contains("maior que zero", result.ErrorMessage!);
     }
 
     #endregion
@@ -161,7 +161,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("equal order total", result.ErrorMessage!);
+        Assert.Contains("igual ao total do pedido", result.ErrorMessage!);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("greater than or equal to 1", result.ErrorMessage!);
+        Assert.Contains("maior ou igual a 1", result.ErrorMessage!);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("exceed 12", result.ErrorMessage!);
+        Assert.Contains("exceder 12", result.ErrorMessage!);
     }
 
     #endregion
@@ -249,7 +249,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("equal order total", result.ErrorMessage!);
+        Assert.Contains("igual ao total do pedido", result.ErrorMessage!);
     }
 
     #endregion
@@ -320,7 +320,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("does not exist", result.ErrorMessage!);
+        Assert.Contains("não existe", result.ErrorMessage!);
     }
 
     [Fact]
@@ -342,7 +342,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("Only orders in preparation or ready can receive payment", result.ErrorMessage!);
+        Assert.Contains("Apenas pedidos em preparação ou prontos podem receber pagamento", result.ErrorMessage!);
     }
 
     [Fact]
@@ -364,7 +364,7 @@ public class PaymentServiceTests
         var result = await _service.ProcessPaymentAsync(request);
 
         Assert.False(result.Success);
-        Assert.Contains("Only orders in preparation or ready can receive payment", result.ErrorMessage!);
+        Assert.Contains("Apenas pedidos em preparação ou prontos podem receber pagamento", result.ErrorMessage!);
     }
 
     #endregion
@@ -399,7 +399,7 @@ public class PaymentServiceTests
         var result = await _service.ReversePaymentAsync(payment.Id, "Second reversal");
 
         Assert.False(result.Success);
-        Assert.Contains("already been reversed", result.ErrorMessage!);
+        Assert.Contains("já foi estornado", result.ErrorMessage!);
     }
 
     [Fact]
@@ -408,7 +408,7 @@ public class PaymentServiceTests
         var result = await _service.ReversePaymentAsync(999, "Test");
 
         Assert.False(result.Success);
-        Assert.Contains("not found", result.ErrorMessage!);
+        Assert.Contains("não encontrado", result.ErrorMessage!);
     }
 
     #endregion

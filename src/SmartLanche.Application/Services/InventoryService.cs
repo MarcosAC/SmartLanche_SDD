@@ -26,7 +26,7 @@ public class InventoryService : IInventoryService
             var existing = await _inventoryRepository.GetByProductIdAsync(request.ProductId.Value, cancellationToken);
             if (existing is not null)
             {
-                throw new InvalidOperationException("An inventory item already exists for this product.");
+                throw new InvalidOperationException("Já existe um item de estoque para este produto.");
             }
         }
 
@@ -71,7 +71,7 @@ public class InventoryService : IInventoryService
 
         if (item is null)
         {
-            throw new ArgumentException($"Inventory item {id} not found.", nameof(id));
+            throw new ArgumentException($"Item de estoque {id} não encontrado.", nameof(id));
         }
 
         item.MinQuantity = request.MinQuantity;
@@ -92,7 +92,7 @@ public class InventoryService : IInventoryService
 
         if (item is null)
         {
-            throw new ArgumentException($"Inventory item {request.InventoryItemId} not found.", nameof(request.InventoryItemId));
+            throw new ArgumentException($"Item de estoque {request.InventoryItemId} não encontrado.", nameof(request.InventoryItemId));
         }
 
         item.ApplyEntry(request.Quantity, request.UnitPrice, request.Supplier, request.Notes);
@@ -111,7 +111,7 @@ public class InventoryService : IInventoryService
 
         if (item is null)
         {
-            throw new ArgumentException($"Inventory item {request.InventoryItemId} not found.", nameof(request.InventoryItemId));
+            throw new ArgumentException($"Item de estoque {request.InventoryItemId} não encontrado.", nameof(request.InventoryItemId));
         }
 
         item.ApplyExit(request.Quantity, request.Reason, request.Notes);

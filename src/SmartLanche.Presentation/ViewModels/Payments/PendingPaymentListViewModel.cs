@@ -169,7 +169,7 @@ public sealed class PendingPaymentListViewModel : ListViewModelBase<PendingPayme
 
         if (pendingPayment.PaymentStatus == PaymentStatus.Paid)
         {
-            _toastService.ShowWarning("This pending payment is already paid.");
+            _toastService.ShowWarning("Este pagamento pendente já foi pago.");
             return;
         }
 

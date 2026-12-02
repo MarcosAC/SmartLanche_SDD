@@ -34,7 +34,7 @@ public class Payment
     {
         if (IsReversed)
         {
-            throw new InvalidOperationException("Payment has already been reversed.");
+            throw new InvalidOperationException("O pagamento já foi estornado.");
         }
 
         IsReversed = true;
@@ -46,17 +46,17 @@ public class Payment
     {
         if (AmountPaid <= 0)
         {
-            throw new ArgumentException("Amount paid must be greater than zero.", nameof(AmountPaid));
+            throw new ArgumentException("O valor pago deve ser maior que zero.", nameof(AmountPaid));
         }
 
         if (Installments < 1)
         {
-            throw new ArgumentException("Installments must be greater than or equal to 1.", nameof(Installments));
+            throw new ArgumentException("O número de parcelas deve ser maior ou igual a 1.", nameof(Installments));
         }
 
         if (Installments > 12)
         {
-            throw new ArgumentException("Installments cannot exceed 12.", nameof(Installments));
+            throw new ArgumentException("O número de parcelas não pode exceder 12.", nameof(Installments));
         }
 
         switch (PaymentMethod)
@@ -64,7 +64,7 @@ public class Payment
             case PaymentMethod.Cash:
                 if (AmountPaid < orderTotal)
                 {
-                    throw new ArgumentException($"Amount paid (R$ {AmountPaid:N2}) is insufficient. Order total: R$ {orderTotal:N2}.", nameof(AmountPaid));
+                    throw new ArgumentException($"Valor pago (R$ {AmountPaid:N2}) é insuficiente. Total do pedido: R$ {orderTotal:N2}.", nameof(AmountPaid));
                 }
                 Change = AmountPaid - orderTotal;
                 break;
@@ -74,7 +74,7 @@ public class Payment
             case PaymentMethod.Pix:
                 if (AmountPaid != orderTotal)
                 {
-                    throw new ArgumentException($"For {PaymentMethod}, amount paid must equal order total (R$ {orderTotal:N2}).", nameof(AmountPaid));
+                    throw new ArgumentException($"Para {PaymentMethod}, o valor pago deve ser igual ao total do pedido (R$ {orderTotal:N2}).", nameof(AmountPaid));
                 }
                 Change = 0;
                 break;

@@ -80,7 +80,7 @@ public sealed class DebtorsViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            _toastService.ShowError($"Error loading debtors report: {ex.Message}");
+            _toastService.ShowError($"Erro ao carregar relatório de devedores: {ex.Message}");
         }
         finally
         {
