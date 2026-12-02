@@ -1,8 +1,8 @@
-using SmartLanche.Domain.Entities;
+using SmartLanche.Application.Interfaces;
 
 namespace SmartLanche.Application.DTOs;
 
-public class UpdateCustomerRequest : IEntityId
+public class UpdateCustomerRequest : IEntityDto
 {
     public int Id { get; set; }
 

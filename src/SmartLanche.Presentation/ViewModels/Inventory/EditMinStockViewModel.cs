@@ -1,16 +1,14 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Presentation.Commands;
 using SmartLanche.Presentation.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SmartLanche.Presentation.ViewModels.Inventory;
 
-public sealed class EditMinStockViewModel : INotifyPropertyChanged
+public sealed class EditMinStockViewModel : ScopedViewModelBase
 {
-    private readonly IInventoryService _inventoryService;
     private readonly IToastNotificationService _toastService;
 
     private decimal _minQuantity;
@@ -19,7 +17,6 @@ public sealed class EditMinStockViewModel : INotifyPropertyChanged
     private string _observacoes = string.Empty;
     private bool _isSaving;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
     public event Action? RequestClose;
 
     public int InventoryItemId { get; private set; }
@@ -66,9 +63,11 @@ public sealed class EditMinStockViewModel : INotifyPropertyChanged
     public ICommand SaveCommand { get; }
     public ICommand CancelCommand { get; }
 
-    public EditMinStockViewModel(IInventoryService inventoryService, IToastNotificationService toastService)
+    public EditMinStockViewModel(
+        IServiceScopeFactory scopeFactory,
+        IToastNotificationService toastService)
+        : base(scopeFactory)
     {
-        _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
 
         SaveCommand = new RelayCommand(async _ => await SaveAsync(), _ => MinQuantity >= 0 && !IsSaving);
@@ -97,15 +96,20 @@ public sealed class EditMinStockViewModel : INotifyPropertyChanged
 
         try
         {
-            var request = new UpdateInventoryItemRequest
+            await ExecuteInScopeAsync(async (scope, ct) =>
             {
-                MinQuantity = MinQuantity,
-                UnitPrice = ValorUnitario,
-                UnitOfMeasure = UnidadeMedida,
-                Notes = Notes
-            };
+                var service = scope.ServiceProvider.GetRequiredService<IInventoryService>();
+                var request = new UpdateInventoryItemRequest
+                {
+                    MinQuantity = MinQuantity,
+                    UnitPrice = ValorUnitario,
+                    UnitOfMeasure = UnidadeMedida,
+                    Notes = Notes
+                };
 
-            await _inventoryService.UpdateAsync(InventoryItemId, request);
+                await service.UpdateAsync(InventoryItemId, request);
+            });
+
             _toastService.ShowSuccess("Quantidade mínima atualizada com sucesso");
             RequestClose?.Invoke();
         }
@@ -117,20 +121,5 @@ public sealed class EditMinStockViewModel : INotifyPropertyChanged
         {
             IsSaving = false;
         }
-    }
-
-    private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
-    {
-        if (Equals(field, value))
-            return false;
-
-        field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        return true;
-    }
-
-    private void OnPropertyChanged(string propertyName)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

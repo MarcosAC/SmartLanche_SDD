@@ -1,3 +1,7 @@
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
@@ -23,11 +27,14 @@ public class ProductServiceTests : IDisposable
         services.AddSingleton<ICategoryRepository>(_categoryRepository);
         services.AddSingleton<IProductRepository>(_productRepository);
         services.AddSingleton<IInventoryService>(_inventoryService);
-        _serviceProvider = services.BuildServiceProvider();
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
 
-        _service = new ProductService(
-            _serviceProvider.GetRequiredService<IServiceScopeFactory>(),
-            _inventoryService);
+        // Build provider first to get IServiceScopeFactory
+        var tempProvider = services.BuildServiceProvider();
+        var scopeFactory = tempProvider.GetRequiredService<IServiceScopeFactory>();
+
+        _serviceProvider = tempProvider;
+        _service = new ProductService(scopeFactory);
     }
 
     [Fact]
@@ -624,5 +631,19 @@ public class ProductServiceTests : IDisposable
         {
             throw new NotImplementedException();
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 }

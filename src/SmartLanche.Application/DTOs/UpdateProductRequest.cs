@@ -1,8 +1,8 @@
-using SmartLanche.Domain.Entities;
+using SmartLanche.Application.Interfaces;
 
 namespace SmartLanche.Application.DTOs;
 
-public class UpdateProductRequest : IEntityId
+public class UpdateProductRequest : IEntityDto
 {
     public int Id { get; set; }
 
@@ -15,4 +15,6 @@ public class UpdateProductRequest : IEntityId
     public bool IsCombo { get; set; }
 
     public string? Description { get; set; }
+
+    public bool IsActive { get; set; }
 }

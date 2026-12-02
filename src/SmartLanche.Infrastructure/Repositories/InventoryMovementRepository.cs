@@ -49,6 +49,5 @@ public class InventoryMovementRepository : IInventoryMovementRepository
     public async Task AddAsync(InventoryMovement movement, CancellationToken cancellationToken = default)
     {
         await _context.InventoryMovements.AddAsync(movement, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

@@ -128,18 +128,15 @@ public class PromotionRepository : IPromotionRepository
     public async Task AddAsync(Promotion promotion, CancellationToken cancellationToken = default)
     {
         await _context.Promotions.AddAsync(promotion, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UpdateAsync(Promotion promotion, CancellationToken cancellationToken = default)
     {
         _context.Entry(promotion).State = EntityState.Modified;
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task DeleteAsync(Promotion promotion, CancellationToken cancellationToken = default)
     {
         _context.Promotions.Remove(promotion);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

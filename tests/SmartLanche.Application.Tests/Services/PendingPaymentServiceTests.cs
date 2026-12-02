@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
@@ -30,6 +34,7 @@ public class PendingPaymentServiceTests
         services.AddSingleton<ICustomerRepository>(_customerRepository);
         services.AddSingleton<IProductRepository>(_productRepository);
         services.AddSingleton<ICategoryRepository>(_categoryRepository);
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         var serviceProvider = services.BuildServiceProvider();
 
         var scopeFactory = new TestServiceScopeFactory(serviceProvider);
@@ -532,6 +537,20 @@ public class PendingPaymentServiceTests
         {
             // No-op for tests
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 
     #endregion

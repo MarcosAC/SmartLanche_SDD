@@ -89,14 +89,12 @@ public class PendingPaymentRepository : IPendingPaymentRepository
     public async Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
     {
         await _context.PendingPayments.AddAsync(pendingPayment, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
         return pendingPayment;
     }
 
     public async Task UpdateAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
     {
         _context.Entry(pendingPayment).State = EntityState.Modified;
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     // Pending-orders specific

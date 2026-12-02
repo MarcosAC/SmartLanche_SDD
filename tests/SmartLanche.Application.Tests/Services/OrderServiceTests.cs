@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -47,6 +51,8 @@ public class OrderServiceTests : IDisposable
         services.AddSingleton<IPaymentRepository>(_paymentRepository);
         services.AddSingleton<IPendingPaymentRepository>(_pendingPaymentRepository);
         services.AddSingleton<IComboRepository>(_comboRepository);
+        // Register fake IApplicationDbContext for ScopedServiceBase
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         // Register services needed by OrderService and OrderPromotionService
         services.AddSingleton<IInventoryService>(sp => new InventoryService(
             sp.GetRequiredService<IInventoryRepository>(),
@@ -934,6 +940,20 @@ public class OrderServiceTests : IDisposable
         {
             // No-op for tests
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 
     private sealed class InlineFakeInventoryRepository(List<InventoryItem> items, FakeProductRepository productRepository) : IInventoryRepository

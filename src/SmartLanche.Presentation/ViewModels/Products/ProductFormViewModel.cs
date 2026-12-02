@@ -204,7 +204,8 @@ public class ProductFormViewModel : FormViewModelBase<ProductDto, CreateProductR
             CategoryId = SelectedCategory!.Id,
             Price = Price,
             IsCombo = IsCombo,
-            Description = NormalizeString(Description)
+            Description = NormalizeString(Description),
+            IsActive = IsActive
         };
     }
 

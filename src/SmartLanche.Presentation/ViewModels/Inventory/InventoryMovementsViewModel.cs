@@ -1,38 +1,44 @@
+using System.Collections.ObjectModel;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Enums;
 using SmartLanche.Presentation.Commands;
 using SmartLanche.Presentation.Services;
 using System.Windows.Input;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SmartLanche.Presentation.ViewModels.Inventory;
 
-public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMovementDto, IInventoryMovementService>
+public sealed class InventoryMovementsViewModel : ScopedViewModelBase
 {
-    private readonly IInventoryMovementService _movementService;
     private readonly IToastNotificationService _toastService;
 
     private StockStatus? _filterStatus;
     private InventoryMovementType? _filterType;
     private InventoryMovementFilter _filter = new()
-        {
-            ItemId = null,
-            FromDate = DateTime.Today.AddDays(-30),
-            ToDate = DateTime.Today,
-            Type = null,
-            Reason = null,
-            OrderId = null,
-            ComboId = null,
-            SearchTerm = null,
-            Page = 1,
-            PageSize = 50
-        };
+    {
+        ItemId = null,
+        FromDate = DateTime.Today.AddDays(-30),
+        ToDate = DateTime.Today,
+        Type = null,
+        Reason = null,
+        OrderId = null,
+        ComboId = null,
+        SearchTerm = null,
+        Page = 1,
+        PageSize = 50
+    };
     private InventoryMovementSummaryDto? _summary;
     private string _statusText = string.Empty;
+    private string _searchText = string.Empty;
+    private string? _sortColumn;
+    private bool _sortDescending;
 
-    public new ICommand LoadCommand { get; }
+    public ICommand LoadCommand { get; }
     public ICommand RefreshCommand { get; }
     public ICommand ClearFiltersCommand { get; }
+
+    public ObservableCollection<InventoryMovementDto> Items { get; } = [];
 
     public StockStatus? FilterStatus
     {
@@ -77,11 +83,47 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
         private set => SetProperty(ref _statusText, value);
     }
 
-    public InventoryMovementsViewModel(
-        IInventoryMovementService movementService,
-        IToastNotificationService toastService) : base(movementService)
+    public string SearchText
     {
-        _movementService = movementService ?? throw new ArgumentNullException(nameof(movementService));
+        get => _searchText;
+        set
+        {
+            if (SetProperty(ref _searchText, value))
+            {
+                _ = LoadAsync();
+            }
+        }
+    }
+
+    public string? SortColumn
+    {
+        get => _sortColumn;
+        set
+        {
+            if (SetProperty(ref _sortColumn, value))
+            {
+                _ = LoadAsync();
+            }
+        }
+    }
+
+    public bool SortDescending
+    {
+        get => _sortDescending;
+        set
+        {
+            if (SetProperty(ref _sortDescending, value))
+            {
+                _ = LoadAsync();
+            }
+        }
+    }
+
+    public InventoryMovementsViewModel(
+        IServiceScopeFactory scopeFactory,
+        IToastNotificationService toastService)
+        : base(scopeFactory)
+    {
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
 
         LoadCommand = new RelayCommand(async _ => await LoadAsync());
@@ -89,24 +131,52 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
         ClearFiltersCommand = new RelayCommand(OnClearFilters);
     }
 
-    protected override async Task<IReadOnlyList<InventoryMovementDto>> GetItemsAsync()
+    public async Task LoadAsync()
     {
-        var movements = await _movementService.GetFilteredAsync(
-            Filter.ItemId,
-            Filter.FromDate,
-            Filter.ToDate,
-            Filter.Type,
-            Filter.Reason,
-            Filter.OrderId,
-            Filter.ComboId,
-            Filter.SearchTerm,
-            Filter.Page,
-            Filter.PageSize);
+        if (IsLoading)
+            return;
 
-        return movements;
+        await ExecuteWithLoadingInScopeAsync(async (scope, ct) =>
+        {
+            var service = scope.ServiceProvider.GetRequiredService<IInventoryMovementService>();
+            var movements = await service.GetFilteredAsync(
+                Filter.ItemId,
+                Filter.FromDate,
+                Filter.ToDate,
+                Filter.Type,
+                Filter.Reason,
+                Filter.OrderId,
+                Filter.ComboId,
+                Filter.SearchTerm,
+                Filter.Page,
+                Filter.PageSize,
+                ct);
+
+            // Apply search filter (client-side)
+            if (!string.IsNullOrWhiteSpace(SearchText))
+            {
+                var searchTerm = SearchText.ToLowerInvariant();
+                movements = ApplySearchFilter(movements, searchTerm).ToList();
+            }
+            else if (FilterStatus.HasValue)
+            {
+                movements = ApplySearchFilter(movements, string.Empty).ToList();
+            }
+
+            // Apply sorting
+            movements = ApplySort(movements).ToList();
+
+            Items.Clear();
+            foreach (var item in movements)
+            {
+                Items.Add(item);
+            }
+
+            StatusText = $"{Items.Count} movimentação(ões) encontrada(s)";
+        });
     }
 
-    protected override IReadOnlyList<InventoryMovementDto> ApplySearchFilter(IReadOnlyList<InventoryMovementDto> items, string searchTerm)
+    private IReadOnlyList<InventoryMovementDto> ApplySearchFilter(IReadOnlyList<InventoryMovementDto> items, string searchTerm)
     {
         if (string.IsNullOrWhiteSpace(searchTerm))
             return items.ToList();
@@ -121,23 +191,30 @@ public sealed class InventoryMovementsViewModel : ListViewModelBase<InventoryMov
         ).ToList();
     }
 
-    public override async Task LoadAsync()
+    private IReadOnlyList<InventoryMovementDto> ApplySort(IReadOnlyList<InventoryMovementDto> items)
     {
-        if (IsLoading)
-            return;
-
-        StatusText = "Carregando movimentações...";
-
-        try
+        if (string.IsNullOrWhiteSpace(SortColumn))
         {
-            await base.LoadAsync();
-            StatusText = $"{Items.Count} movimentação(ões) encontrada(s)";
+            return items
+                .OrderByDescending(m => m.DateTime)
+                .ToList();
         }
-        catch (Exception ex)
+
+        var sorted = SortColumn.ToLowerInvariant() switch
         {
-            _toastService.ShowError($"Erro ao carregar movimentações: {ex.Message}");
-            StatusText = "Erro ao carregar";
-        }
+            "datetime" or "data" => items.OrderBy(m => m.DateTime),
+            "itemname" or "item" or "produto" => items.OrderBy(m => m.ItemName),
+            "type" or "tipo" => items.OrderBy(m => m.Type),
+            "quantity" or "quantidade" => items.OrderBy(m => m.Quantity),
+            "unitprice" or "valorunitario" or "valor" => items.OrderBy(m => m.UnitPrice),
+            "totalvalue" or "valortotal" => items.OrderBy(m => m.TotalValue),
+            "origin" or "origem" => items.OrderBy(m => m.Origin),
+            "notes" or "observacoes" => items.OrderBy(m => m.Notes),
+            "referenceid" or "referencia" => items.OrderBy(m => m.ReferenceId),
+            _ => items.OrderByDescending(m => m.DateTime)
+        };
+
+        return SortDescending ? sorted.Reverse().ToList() : sorted.ToList();
     }
 
     private void OnClearFilters(object? _)

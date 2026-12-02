@@ -1,17 +1,15 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Enums;
 using SmartLanche.Presentation.Commands;
 using SmartLanche.Presentation.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SmartLanche.Presentation.ViewModels.Inventory;
 
-public sealed class RemoveStockViewModel : INotifyPropertyChanged
+public sealed class RemoveStockViewModel : ScopedViewModelBase
 {
-    private readonly IInventoryService _inventoryService;
     private readonly IToastNotificationService _toastService;
 
     private int _quantity;
@@ -19,7 +17,6 @@ public sealed class RemoveStockViewModel : INotifyPropertyChanged
     private bool _isSaving;
     private decimal _minQuantity;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
     public event Action? RequestClose;
 
     public int InventoryItemId { get; private set; }
@@ -62,9 +59,11 @@ public sealed class RemoveStockViewModel : INotifyPropertyChanged
     public ICommand SaveCommand { get; }
     public ICommand CancelCommand { get; }
 
-    public RemoveStockViewModel(IInventoryService inventoryService, IToastNotificationService toastService)
+    public RemoveStockViewModel(
+        IServiceScopeFactory scopeFactory,
+        IToastNotificationService toastService)
+        : base(scopeFactory)
     {
-        _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
 
         SaveCommand = new RelayCommand(async _ => await SaveAsync(), _ => Quantity > 0 && Quantity <= CurrentQuantity && !IsSaving);
@@ -94,15 +93,20 @@ public sealed class RemoveStockViewModel : INotifyPropertyChanged
 
         try
         {
-            var request = new RegisterExitRequest
+            await ExecuteInScopeAsync(async (scope, ct) =>
             {
-                InventoryItemId = InventoryItemId,
-                Quantity = Quantity,
-                Reason = InventoryMovementReason.Adjustment,
-                Notes = Note
-            };
+                var service = scope.ServiceProvider.GetRequiredService<IInventoryService>();
+                var request = new RegisterExitRequest
+                {
+                    InventoryItemId = InventoryItemId,
+                    Quantity = Quantity,
+                    Reason = InventoryMovementReason.Adjustment,
+                    Notes = Note
+                };
 
-            await _inventoryService.RegisterExitAsync(request);
+                await service.RegisterExitAsync(request);
+            });
+
             _toastService.ShowSuccess("Saída de estoque registrada com sucesso");
             RequestClose?.Invoke();
         }
@@ -114,20 +118,5 @@ public sealed class RemoveStockViewModel : INotifyPropertyChanged
         {
             IsSaving = false;
         }
-    }
-
-    private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
-    {
-        if (Equals(field, value))
-            return false;
-
-        field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        return true;
-    }
-
-    private void OnPropertyChanged(string propertyName)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

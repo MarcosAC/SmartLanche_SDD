@@ -20,6 +20,7 @@ public class PromotionFormViewModel : FormViewModelBase<PromotionDto, CreateProm
     private DateTime _startDate = DateTime.Today;
     private DateTime? _endDate = DateTime.Today.AddDays(30);
     private int _priority = 1;
+    private bool _isActive = true;
     private bool _isLoadingProducts;
     private bool _isLoadingCategories;
 
@@ -79,6 +80,12 @@ public class PromotionFormViewModel : FormViewModelBase<PromotionDto, CreateProm
         set => SetProperty(ref _priority, value);
     }
 
+    public bool IsActive
+    {
+        get => _isActive;
+        set => SetProperty(ref _isActive, value);
+    }
+
     public bool IsLoadingProducts
     {
         get => _isLoadingProducts;
@@ -116,6 +123,7 @@ public class PromotionFormViewModel : FormViewModelBase<PromotionDto, CreateProm
         StartDate = promotion?.StartDate ?? DateTime.Today;
         EndDate = promotion?.EndDate ?? DateTime.Today.AddDays(30);
         Priority = promotion?.Priority ?? 1;
+        IsActive = promotion?.IsActive ?? true;
 
         WasSaved = false;
 
@@ -247,7 +255,7 @@ public class PromotionFormViewModel : FormViewModelBase<PromotionDto, CreateProm
             DiscountValue = DiscountValue,
             StartDate = StartDate.Date,
             EndDate = EndDate?.Date,
-            IsActive = true,
+            IsActive = IsActive,
             Priority = Priority,
             ApplicableProductIds = applicableProductIds,
             ApplicableCategoryIds = applicableCategoryIds

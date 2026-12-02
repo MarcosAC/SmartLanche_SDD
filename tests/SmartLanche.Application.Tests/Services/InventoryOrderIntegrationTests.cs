@@ -1,4 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -38,6 +42,8 @@ public class InventoryOrderIntegrationTests : IDisposable
         services.AddSingleton<IPromotionRepository>(_promotionRepository);
         services.AddSingleton<IInventoryRepository>(_inventoryRepository);
         services.AddSingleton<IInventoryMovementRepository>(_inventoryMovementRepository);
+        // Register fake IApplicationDbContext for ScopedServiceBase
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
 
         // Register scope factory services
         services.AddSingleton<IInventoryService>(sp => new InventoryService(_inventoryRepository, _inventoryMovementRepository));
@@ -50,7 +56,7 @@ public class InventoryOrderIntegrationTests : IDisposable
 
         // Create services in correct order (OrderService first since ComboService depends on it)
         _orderService = new OrderService(new TestServiceScopeFactory(_serviceProvider));
-        _productService = new ProductService(new TestServiceScopeFactory(_serviceProvider), new InventoryService(_inventoryRepository, _inventoryMovementRepository));
+        _productService = new ProductService(new TestServiceScopeFactory(_serviceProvider));
         _comboService = new ComboService(new TestServiceScopeFactory(_serviceProvider), _productRepository, _orderRepository, _orderService, NullLogger<ComboService>.Instance);
         _inventoryService = new InventoryService(_inventoryRepository, _inventoryMovementRepository);
 
@@ -407,6 +413,20 @@ public class InventoryOrderIntegrationTests : IDisposable
         {
             // No-op for tests
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 
     private sealed class FakeCategoryRepository : ICategoryRepository

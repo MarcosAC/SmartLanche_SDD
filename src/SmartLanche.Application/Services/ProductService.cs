@@ -7,14 +7,9 @@ namespace SmartLanche.Application.Services;
 
 public class ProductService : CrudServiceBase<Product, ProductDto, CreateProductRequest, UpdateProductRequest, IProductRepository>, IProductService
 {
-    private readonly IInventoryService _inventoryService;
-
-    public ProductService(
-        IServiceScopeFactory scopeFactory,
-        IInventoryService inventoryService)
+    public ProductService(IServiceScopeFactory scopeFactory)
         : base(scopeFactory)
     {
-        _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
     }
 
     protected override string GetEntityName() => "Product";
@@ -68,6 +63,7 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
         {
             var repository = scope.ServiceProvider.GetRequiredService<IProductRepository>();
             var categoryRepository = scope.ServiceProvider.GetRequiredService<ICategoryRepository>();
+            var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
 
             var category = await categoryRepository.GetByIdAsync(request.CategoryId, ct);
 
@@ -108,7 +104,7 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
                     UnitOfMeasure = request.InventoryRequest.UnitOfMeasure,
                     Notes = request.InventoryRequest.Notes
                 };
-                await _inventoryService.CreateAsync(inventoryRequest, ct);
+                await inventoryService.CreateAsync(inventoryRequest, ct);
             }
 
             return MapToDto(product);

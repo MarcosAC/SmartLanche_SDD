@@ -110,8 +110,6 @@ public class OrderRepository : IOrderRepository
     public async Task AddAsync(Order order, CancellationToken cancellationToken = default)
     {
         await _context.Orders.AddAsync(order, cancellationToken);
-
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UpdateAsync(Order order, CancellationToken cancellationToken = default)
@@ -119,8 +117,6 @@ public class OrderRepository : IOrderRepository
         // Use Entry().State = Modified to only mark the Order entity as modified
         // Avoids marking navigation properties (Customer, OrderItems) as modified
         _context.Entry(order).State = EntityState.Modified;
-
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
@@ -154,6 +150,5 @@ public class OrderRepository : IOrderRepository
     public async Task DeleteAsync(Order order, CancellationToken cancellationToken = default)
     {
         _context.Orders.Remove(order);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

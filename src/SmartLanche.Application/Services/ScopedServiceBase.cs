@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using SmartLanche.Application.Interfaces;
 
 namespace SmartLanche.Application.Services;
 
@@ -18,23 +19,53 @@ public abstract class ScopedServiceBase
 
     /// <summary>
     /// Executes an operation within a new scope, providing access to the full service provider.
+    /// Commits all changes at the end of the scope for atomicity.
     /// </summary>
     protected async Task<TResult> ExecuteInScopeAsync<TResult>(
         Func<IServiceScope, CancellationToken, Task<TResult>> operation,
         CancellationToken cancellationToken = default)
     {
         using var scope = _scopeFactory.CreateScope();
-        return await operation(scope, cancellationToken);
+        try
+        {
+            var result = await operation(scope, cancellationToken);
+            await CommitChangesAsync(scope, cancellationToken);
+            return result;
+        }
+        catch
+        {
+            // Changes are automatically rolled back when scope is disposed
+            throw;
+        }
     }
 
     /// <summary>
     /// Executes an operation within a new scope, providing access to the full service provider (void return).
+    /// Commits all changes at the end of the scope for atomicity.
     /// </summary>
     protected async Task ExecuteInScopeAsync(
         Func<IServiceScope, CancellationToken, Task> operation,
         CancellationToken cancellationToken = default)
     {
         using var scope = _scopeFactory.CreateScope();
-        await operation(scope, cancellationToken);
+        try
+        {
+            await operation(scope, cancellationToken);
+            await CommitChangesAsync(scope, cancellationToken);
+        }
+        catch
+        {
+            // Changes are automatically rolled back when scope is disposed
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Commits all pending changes in the current scope's DbContext.
+    /// </summary>
+    private static async Task CommitChangesAsync(IServiceScope scope, CancellationToken cancellationToken)
+    {
+        var dbContext = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 }

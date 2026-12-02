@@ -84,13 +84,11 @@ public class PaymentRepository : IPaymentRepository
     public async Task<Payment> AddAsync(Payment payment, CancellationToken cancellationToken = default)
     {
         await _context.Payments.AddAsync(payment, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
         return payment;
     }
 
     public async Task UpdateAsync(Payment payment, CancellationToken cancellationToken = default)
     {
         _context.Entry(payment).State = EntityState.Modified;
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

@@ -1,17 +1,14 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Presentation.Commands;
 using SmartLanche.Presentation.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SmartLanche.Presentation.ViewModels.Inventory;
 
-public sealed class AddStockViewModel : INotifyPropertyChanged
+public sealed class AddStockViewModel : ScopedViewModelBase
 {
-    private readonly IInventoryService _inventoryService;
-    private readonly IInventoryRepository _inventoryRepository;
     private readonly IToastNotificationService _toastService;
 
     private int _quantity;
@@ -19,7 +16,6 @@ public sealed class AddStockViewModel : INotifyPropertyChanged
     private bool _isSaving;
     private decimal _minQuantity;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
     public event Action? RequestClose;
 
     public int InventoryItemId { get; private set; }
@@ -63,12 +59,10 @@ public sealed class AddStockViewModel : INotifyPropertyChanged
     public ICommand CancelCommand { get; }
 
     public AddStockViewModel(
-        IInventoryService inventoryService,
-        IInventoryRepository inventoryRepository,
+        IServiceScopeFactory scopeFactory,
         IToastNotificationService toastService)
+        : base(scopeFactory)
     {
-        _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
-        _inventoryRepository = inventoryRepository ?? throw new ArgumentNullException(nameof(inventoryRepository));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
 
         SaveCommand = new RelayCommand(async _ => await SaveAsync(), _ => Quantity > 0 && !IsSaving);
@@ -98,16 +92,21 @@ public sealed class AddStockViewModel : INotifyPropertyChanged
 
         try
         {
-            var request = new RegisterEntryRequest
+            await ExecuteInScopeAsync(async (scope, ct) =>
             {
-                InventoryItemId = InventoryItemId,
-                Quantity = Quantity,
-                UnitPrice = 0, // ValorUnitario será obtido do item do estoque
-                Supplier = "Entrada manual",
-                Notes = Note
-            };
+                var service = scope.ServiceProvider.GetRequiredService<IInventoryService>();
+                var request = new RegisterEntryRequest
+                {
+                    InventoryItemId = InventoryItemId,
+                    Quantity = Quantity,
+                    UnitPrice = 0, // ValorUnitario será obtido do item do estoque
+                    Supplier = "Entrada manual",
+                    Notes = Note
+                };
 
-            await _inventoryService.RegisterEntryAsync(request);
+                await service.RegisterEntryAsync(request);
+            });
+
             _toastService.ShowSuccess("Entrada de estoque registrada com sucesso");
             RequestClose?.Invoke();
         }
@@ -119,20 +118,5 @@ public sealed class AddStockViewModel : INotifyPropertyChanged
         {
             IsSaving = false;
         }
-    }
-
-    private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
-    {
-        if (Equals(field, value))
-            return false;
-
-        field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        return true;
-    }
-
-    private void OnPropertyChanged(string propertyName)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

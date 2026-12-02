@@ -55,14 +55,10 @@ public class CategoryRepository : ICategoryRepository
     public async Task AddAsync(Category category, CancellationToken cancellationToken = default)
     {
         await _context.Categories.AddAsync(category, cancellationToken);
-
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UpdateAsync(Category category, CancellationToken cancellationToken = default)
     {
         _context.Entry(category).State = EntityState.Modified;
-
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

@@ -61,13 +61,11 @@ public class InventoryRepository : IInventoryRepository
     public async Task AddAsync(InventoryItem item, CancellationToken cancellationToken = default)
     {
         await _context.InventoryItems.AddAsync(item, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UpdateAsync(InventoryItem item, CancellationToken cancellationToken = default)
     {
         _context.Entry(item).State = EntityState.Modified;
-        await _context.SaveChangesAsync(cancellationToken);
         _context.Entry(item).State = EntityState.Detached;
     }
 
