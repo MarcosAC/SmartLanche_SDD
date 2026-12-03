@@ -73,42 +73,33 @@ public class CustomerService : CrudServiceBase<Customer, CustomerDto, CreateCust
 
     protected override async Task ValidateCreateRequestAsync(CreateCustomerRequest request, CancellationToken cancellationToken)
     {
-        await ValidateCustomerRequestAsync(request.Name, request.Phone, request.Notes, request.CreditLimit, cancellationToken);
+        ValidateCustomerRequest(request.Name, request.Phone, request.Notes, request.CreditLimit);
+        await Task.CompletedTask;
     }
 
     protected override async Task ValidateUpdateRequestAsync(UpdateCustomerRequest request, CancellationToken cancellationToken)
     {
-        await ValidateCustomerRequestAsync(request.Name, request.Phone, request.Notes, request.CreditLimit, cancellationToken);
+        ValidateCustomerRequest(request.Name, request.Phone, request.Notes, request.CreditLimit);
+        await Task.CompletedTask;
     }
 
-    private static Task ValidateCustomerRequestAsync(string name, string? phone, string? notes, decimal creditLimit, CancellationToken cancellationToken)
+    private static void ValidateCustomerRequest(string name, string? phone, string? notes, decimal creditLimit)
     {
-        if (string.IsNullOrWhiteSpace(name))
+        ValidationHelper.ValidateRequired(name, nameof(name), "nome do cliente");
+
+        ValidationHelper.ValidateMaxLength(name.Trim(), 150, nameof(name), "nome do cliente");
+
+        if (phone is not null)
         {
-            throw new ArgumentException("O nome do cliente é obrigatório.", nameof(name));
+            ValidationHelper.ValidateMaxLength(phone, 20, nameof(phone), "telefone do cliente");
         }
 
-        if (name.Trim().Length > 150)
+        if (notes is not null)
         {
-            throw new ArgumentException("O nome do cliente deve ter no máximo 150 caracteres.", nameof(name));
+            ValidationHelper.ValidateMaxLength(notes, 500, nameof(notes), "observações do cliente");
         }
 
-        if (phone is not null && phone.Length > 20)
-        {
-            throw new ArgumentException("O telefone do cliente deve ter no máximo 20 caracteres.", nameof(phone));
-        }
-
-        if (notes is not null && notes.Length > 500)
-        {
-            throw new ArgumentException("As observações do cliente devem ter no máximo 500 caracteres.", nameof(notes));
-        }
-
-        if (creditLimit < 0)
-        {
-            throw new ArgumentException("O limite de crédito não pode ser negativo.", nameof(creditLimit));
-        }
-
-        return Task.CompletedTask;
+        ValidationHelper.ValidateNonNegative(creditLimit, nameof(creditLimit), "limite de crédito");
     }
 
     // Pending-orders specific

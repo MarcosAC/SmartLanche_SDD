@@ -135,40 +135,31 @@ public class ComboService : CrudServiceBase<Combo, ComboDto, CreateComboRequest,
 
     protected override async Task ValidateCreateRequestAsync(CreateComboRequest request, CancellationToken cancellationToken)
     {
-        await ValidateComboRequestAsync(request.Name, request.Price, request.Items, cancellationToken);
+        ValidateComboRequest(request.Name, request.Price, request.Items);
+        await Task.CompletedTask;
     }
 
     protected override async Task ValidateUpdateRequestAsync(UpdateComboRequest request, CancellationToken cancellationToken)
     {
-        await ValidateComboRequestAsync(request.Name, request.Price, request.Items, cancellationToken);
+        ValidateComboRequest(request.Name, request.Price, request.Items);
+        await Task.CompletedTask;
     }
 
-    private static Task ValidateComboRequestAsync(string name, decimal price, IReadOnlyList<CreateComboItemRequest> items, CancellationToken cancellationToken)
+    private static void ValidateComboRequest(string name, decimal price, IReadOnlyList<CreateComboItemRequest> items)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new ArgumentException("Nome do combo é obrigatório");
-        }
+        ValidationHelper.ValidateRequired(name, nameof(name), "nome do combo");
 
-        if (price <= 0)
-        {
-            throw new ArgumentException("Preço do combo deve ser maior que zero");
-        }
+        ValidationHelper.ValidatePositive(price, nameof(price), "preço do combo");
 
         if (items.Count < 2)
         {
-            throw new ArgumentException("Combo deve ter pelo menos 2 itens componentes");
+            throw new ArgumentException("Combo deve ter pelo menos 2 itens componentes", nameof(items));
         }
 
         foreach (var item in items)
         {
-            if (item.Quantity <= 0)
-            {
-                throw new ArgumentException("Quantidade de cada item deve ser maior que zero");
-            }
+            ValidationHelper.ValidateQuantity(item.Quantity, nameof(item.Quantity));
         }
-
-        return Task.CompletedTask;
     }
 
     // Additional methods specific to ComboService

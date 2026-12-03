@@ -8,6 +8,85 @@ namespace SmartLanche.Application.Services;
 
 public class OrderService : ScopedServiceBase, IOrderService
 {
+    // Order-specific validation helpers
+    private static void ValidateOrderExists(Order? order, int orderId)
+    {
+        ValidationHelper.ValidateExists(order, "O pedido especificado", orderId);
+    }
+
+    private static void ValidateCustomerExists(Customer? customer, int customerId)
+    {
+        ValidationHelper.ValidateExists(customer, "O cliente especificado", customerId);
+    }
+
+    private static void ValidateCustomerActive(Customer customer, string? customMessage = null)
+    {
+        ValidationHelper.ValidateActive(customer, customMessage ?? "Cliente inativo não pode realizar pedidos.");
+    }
+
+    private static void ValidateProductExists(Product? product)
+    {
+        ValidationHelper.ValidateExists(product, "O produto especificado");
+    }
+
+    private static void ValidateProductActive(Product product)
+    {
+        ValidationHelper.ValidateActive(product, "Não é possível adicionar produto inativo ao pedido.");
+    }
+
+    private static void ValidateOrderModifiableStatus(OrderStatus status)
+    {
+        if (status != OrderStatus.Open && status != OrderStatus.InPreparation)
+        {
+            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser modificados.");
+        }
+    }
+
+    private static void ValidateOrderNotCancelled(OrderStatus status)
+    {
+        if (status == OrderStatus.Cancelled)
+        {
+            throw new InvalidOperationException("O pedido já foi cancelado.");
+        }
+    }
+
+    private static void ValidateOrderHasItems(Order order)
+    {
+        if (!order.OrderItems.Any())
+        {
+            throw new InvalidOperationException("O pedido não pode ser fechado sem itens.");
+        }
+    }
+
+    private static void ValidateOrderReadyForFinalize(OrderStatus status)
+    {
+        if (status != OrderStatus.Ready)
+        {
+            throw new InvalidOperationException("Apenas pedidos prontos podem ser finalizados.");
+        }
+    }
+
+    private static void ValidateOrderInPreparation(OrderStatus status)
+    {
+        if (status != OrderStatus.InPreparation)
+        {
+            throw new InvalidOperationException("Apenas pedidos em preparação podem ser marcados como prontos.");
+        }
+    }
+
+    private static void ValidateOrderOpen(OrderStatus status)
+    {
+        if (status != OrderStatus.Open)
+        {
+            throw new InvalidOperationException("Apenas pedidos abertos podem iniciar preparação.");
+        }
+    }
+
+    private static void ValidateQuantityPositive(int quantity, string paramName)
+    {
+        ValidationHelper.ValidateQuantity(quantity, paramName);
+    }
+
     public OrderService(IServiceScopeFactory scopeFactory)
         : base(scopeFactory)
     {
@@ -83,15 +162,8 @@ public class OrderService : ScopedServiceBase, IOrderService
             {
                 var customer = await customerRepository.GetByIdAsync(request.CustomerId.Value, ct);
 
-                if (customer is null)
-                {
-                    throw new InvalidOperationException("O cliente especificado não existe.");
-                }
-
-                if (!customer.IsActive)
-                {
-                    throw new InvalidOperationException("Cliente inativo não pode realizar pedidos.");
-                }
+                ValidateCustomerExists(customer, request.CustomerId.Value);
+                ValidateCustomerActive(customer);
             }
 
             var order = new Order
@@ -124,32 +196,14 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
-
-            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
-            {
-                throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser modificados.");
-            }
+            ValidateOrderExists(order, request.OrderId);
+            ValidateOrderModifiableStatus(order.Status);
 
             var product = await productRepository.GetByIdAsync(request.ProductId, ct);
 
-            if (product is null)
-            {
-                throw new InvalidOperationException("O produto especificado não existe.");
-            }
-
-            if (!product.IsActive)
-            {
-                throw new InvalidOperationException("Não é possível adicionar produto inativo ao pedido.");
-            }
-
-            if (request.Quantity <= 0)
-            {
-                throw new ArgumentException("A quantidade deve ser maior que zero.", nameof(request.Quantity));
-            }
+            ValidateProductExists(product);
+            ValidateProductActive(product);
+            ValidateQuantityPositive(request.Quantity, nameof(request.Quantity));
 
             // Merge with existing item if same product (and same combo, if applicable)
             var existingItem = order.OrderItems
@@ -191,15 +245,8 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
-
-            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
-            {
-                throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser modificados.");
-            }
+            ValidateOrderExists(order, orderId);
+            ValidateOrderModifiableStatus(order.Status);
 
             var item = order.OrderItems.FirstOrDefault(i => i.Id == orderItemId);
 
@@ -225,15 +272,8 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
-
-            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
-            {
-                throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser modificados.");
-            }
+            ValidateOrderExists(order, request.OrderId);
+            ValidateOrderModifiableStatus(order.Status);
 
             var item = order.OrderItems.FirstOrDefault(i => i.Id == request.OrderItemId);
 
@@ -242,10 +282,7 @@ public class OrderService : ScopedServiceBase, IOrderService
                 throw new InvalidOperationException("Item não encontrado no pedido.");
             }
 
-            if (request.Quantity <= 0)
-            {
-                throw new ArgumentException("A quantidade deve ser maior que zero.", nameof(request.Quantity));
-            }
+            ValidateQuantityPositive(request.Quantity, nameof(request.Quantity));
 
             item.Quantity = request.Quantity;
             item.Validate();
@@ -270,10 +307,7 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
+            ValidateOrderExists(order, request.OrderId);
 
             // Allow closing both InPreparation and Ready orders when payment is provided
             var hasPaymentInfo = request.PaymentMethod.HasValue;
@@ -288,10 +322,7 @@ public class OrderService : ScopedServiceBase, IOrderService
                     : "Apenas pedidos prontos podem ser finalizados.");
             }
 
-            if (!order.OrderItems.Any())
-            {
-                throw new InvalidOperationException("O pedido não pode ser fechado sem itens.");
-            }
+            ValidateOrderHasItems(order);
 
             // Process payment if payment info is provided
             if (hasPaymentInfo)
@@ -327,10 +358,7 @@ public class OrderService : ScopedServiceBase, IOrderService
                                 $"Limite de crédito excedido. Saldo atual: {saldoDevedor:N2}, Novo pedido: {order.TotalAmount:N2}, Limite: {customer.CreditLimit:N2}.");
                         }
 
-                        if (!customer.IsActive)
-                        {
-                            throw new InvalidOperationException("Cliente inativo não pode realizar pedidos a prazo.");
-                        }
+                        ValidateCustomerActive(customer, "Cliente inativo não pode realizar pedidos a prazo.");
                     }
                 }
             }
@@ -366,15 +394,8 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
-
-            if (order.Status == OrderStatus.Cancelled)
-            {
-                throw new InvalidOperationException("O pedido já foi cancelado.");
-            }
+            ValidateOrderExists(order, request.OrderId);
+            ValidateOrderNotCancelled(order.Status);
 
             // For all non-Cancelled statuses, mark as Cancelled and keep in database
             var wasDelivered = order.Status == OrderStatus.Completed || order.Status == OrderStatus.Ready;
@@ -401,10 +422,7 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
+            ValidateOrderExists(order, orderId);
 
             await orderRepository.DeleteAsync(order, ct);
         }, cancellationToken);
@@ -418,15 +436,8 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
-
-            if (order.Status != OrderStatus.InPreparation)
-            {
-                throw new InvalidOperationException("Apenas pedidos em preparação podem ser marcados como prontos.");
-            }
+            ValidateOrderExists(order, orderId);
+            ValidateOrderInPreparation(order.Status);
 
             order.MarkAsReady();
 
@@ -445,20 +456,9 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
-
-            if (order.Status != OrderStatus.Ready)
-            {
-                throw new InvalidOperationException("Apenas pedidos prontos podem ser finalizados.");
-            }
-
-            if (!order.OrderItems.Any())
-            {
-                throw new InvalidOperationException("O pedido não pode ser finalizado sem itens.");
-            }
+            ValidateOrderExists(order, orderId);
+            ValidateOrderReadyForFinalize(order.Status);
+            ValidateOrderHasItems(order);
 
             order.Finalize();
 
@@ -479,15 +479,8 @@ public class OrderService : ScopedServiceBase, IOrderService
 
             var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
-
-            if (order.Status != OrderStatus.Open)
-            {
-                throw new InvalidOperationException("Apenas pedidos abertos podem iniciar preparação.");
-            }
+            ValidateOrderExists(order, orderId);
+            ValidateOrderOpen(order.Status);
 
             order.StartPreparation();
 

@@ -13,6 +13,33 @@ public class PendingPaymentService : ScopedServiceBase, IPendingPaymentService
     {
     }
 
+    private static RegisterPendingPaymentResult ValidatePendingPaymentForRegister(PendingPayment? pendingPayment)
+    {
+        if (pendingPayment is null)
+        {
+            return new RegisterPendingPaymentResult { Success = false, PendingPayment = null, ErrorMessage = "Pagamento pendente não encontrado." };
+        }
+        return null!; // No error
+    }
+
+    private static void ValidateOrderExists(Order? order, int orderId)
+    {
+        ValidationHelper.ValidateExists(order, "O pedido especificado", orderId);
+    }
+
+    private static void ValidateCustomerExists(Customer? customer, int customerId)
+    {
+        ValidationHelper.ValidateExists(customer, "O cliente especificado", customerId);
+    }
+
+    private static void ValidatePendingPaymentNotExists(PendingPayment? pendingPayment, int orderId)
+    {
+        if (pendingPayment is not null)
+        {
+            throw new InvalidOperationException("Já existe um pagamento pendente para este pedido.");
+        }
+    }
+
     public async Task<RegisterPendingPaymentResult> RegisterPaymentAsync(RegisterPendingPaymentRequest request, CancellationToken cancellationToken = default)
     {
         return await ExecuteInScopeAsync(async (scope, ct) =>
@@ -21,9 +48,10 @@ public class PendingPaymentService : ScopedServiceBase, IPendingPaymentService
 
             var pendingPayment = await pendingPaymentRepository.GetByIdTrackedAsync(request.PendingPaymentId, ct);
 
-            if (pendingPayment is null)
+            var validationError = ValidatePendingPaymentForRegister(pendingPayment);
+            if (validationError != null)
             {
-                return new RegisterPendingPaymentResult { Success = false, PendingPayment = null, ErrorMessage = "Pagamento pendente não encontrado." };
+                return validationError;
             }
 
             try
@@ -144,26 +172,14 @@ public class PendingPaymentService : ScopedServiceBase, IPendingPaymentService
             var customerRepository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
 
             var order = await orderRepository.GetByIdAsync(orderId, ct);
-
-            if (order is null)
-            {
-                throw new InvalidOperationException("O pedido especificado não existe.");
-            }
+            ValidateOrderExists(order, orderId);
 
             var customer = await customerRepository.GetByIdAsync(customerId, ct);
-
-            if (customer is null)
-            {
-                throw new InvalidOperationException("O cliente especificado não existe.");
-            }
+            ValidateCustomerExists(customer, customerId);
 
             // Check if there's already a pending payment for this order
             var existing = await pendingPaymentRepository.GetByOrderIdAsync(orderId, ct);
-
-            if (existing is not null)
-            {
-                throw new InvalidOperationException("Já existe um pagamento pendente para este pedido.");
-            }
+            ValidatePendingPaymentNotExists(existing, orderId);
 
             var pendingPayment = new PendingPayment
             {

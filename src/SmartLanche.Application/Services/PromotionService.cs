@@ -149,47 +149,35 @@ public class PromotionService : CrudServiceBase<Promotion, PromotionDto, CreateP
 
     protected override async Task ValidateCreateRequestAsync(CreatePromotionRequest request, CancellationToken cancellationToken)
     {
-        await ValidatePromotionRequestAsync(request.Name, request.DiscountType, request.DiscountValue, request.StartDate, request.EndDate, request.Priority, cancellationToken);
+        ValidatePromotionRequest(request.Name, request.DiscountType, request.DiscountValue, request.StartDate, request.EndDate, request.Priority);
+        await Task.CompletedTask;
     }
 
     protected override async Task ValidateUpdateRequestAsync(UpdatePromotionRequest request, CancellationToken cancellationToken)
     {
-        await ValidatePromotionRequestAsync(request.Name, request.DiscountType, request.DiscountValue, request.StartDate, request.EndDate, request.Priority, cancellationToken);
+        ValidatePromotionRequest(request.Name, request.DiscountType, request.DiscountValue, request.StartDate, request.EndDate, request.Priority);
+        await Task.CompletedTask;
     }
 
-    private static Task ValidatePromotionRequestAsync(string name, DiscountType discountType, decimal discountValue, DateTime startDate, DateTime? endDate, int priority, CancellationToken cancellationToken)
+    private static void ValidatePromotionRequest(string name, DiscountType discountType, decimal discountValue, DateTime startDate, DateTime? endDate, int priority)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new ArgumentException("O nome da promoção é obrigatório.", nameof(name));
-        }
+        ValidationHelper.ValidateRequired(name, nameof(name), "nome da promoção");
 
-        if (name.Trim().Length > 100)
-        {
-            throw new ArgumentException("O nome da promoção deve possuir no máximo 100 caracteres.", nameof(name));
-        }
+        ValidationHelper.ValidateMaxLength(name.Trim(), 100, nameof(name), "nome da promoção");
 
-        if (discountValue <= 0)
-        {
-            throw new ArgumentException("O valor do desconto deve ser maior que zero.", nameof(discountValue));
-        }
+        ValidationHelper.ValidatePositive(discountValue, nameof(discountValue), "valor do desconto");
 
         if (discountType == DiscountType.Percentage && discountValue > 100)
         {
             throw new ArgumentException("O desconto percentual não pode exceder 100%.", nameof(discountValue));
         }
 
-        if (endDate.HasValue && endDate.Value.Date < startDate.Date)
-        {
-            throw new ArgumentException("A data de término não pode ser anterior à data de início.", nameof(endDate));
-        }
+        ValidationHelper.ValidateDateRange(startDate.Date, endDate?.Date, nameof(endDate));
 
         if (priority < 0)
         {
             throw new ArgumentException("A prioridade não pode ser negativa.", nameof(priority));
         }
-
-        return Task.CompletedTask;
     }
 
     // Additional methods specific to PromotionService

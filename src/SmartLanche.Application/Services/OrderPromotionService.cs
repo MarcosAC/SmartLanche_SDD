@@ -13,6 +13,19 @@ public class OrderPromotionService : ScopedServiceBase, IOrderPromotionService
     {
     }
 
+    private static void ValidateOrderExists(Order? order, int orderId)
+    {
+        ValidationHelper.ValidateExists(order, "O pedido especificado", orderId);
+    }
+
+    private static void ValidateOrderModifiableStatus(OrderStatus status)
+    {
+        if (status != OrderStatus.Open && status != OrderStatus.InPreparation)
+        {
+            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser recalculados.");
+        }
+    }
+
     public async Task<OrderDto> RecalculateWithPromotionsAsync(int orderId, CancellationToken cancellationToken = default)
     {
         return await ExecuteInScopeAsync(async (scope, ct) =>
@@ -22,15 +35,8 @@ public class OrderPromotionService : ScopedServiceBase, IOrderPromotionService
 
             var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-            if (order is null)
-            {
-                throw new InvalidOperationException("The specified order does not exist.");
-            }
-
-            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
-            {
-                throw new InvalidOperationException("Only open or in-preparation orders can be recalculated.");
-            }
+            ValidateOrderExists(order, orderId);
+            ValidateOrderModifiableStatus(order.Status);
 
             var eligiblePromotions = await promotionService.GetEligiblePromotionsAsync(orderId, DateTime.Now, ct);
 
@@ -73,6 +79,7 @@ public class OrderPromotionService : ScopedServiceBase, IOrderPromotionService
             {
                 return [];
             }
+            // Note: GetAppliedPromotionsAsync returns empty list for nonexistent orders (not an error)
 
             var eligiblePromotions = await promotionService.GetEligiblePromotionsAsync(orderId, DateTime.Now, ct);
 

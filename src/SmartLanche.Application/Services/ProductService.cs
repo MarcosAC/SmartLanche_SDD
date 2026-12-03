@@ -161,57 +161,41 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
 
     protected override async Task ValidateCreateRequestAsync(CreateProductRequest request, CancellationToken cancellationToken)
     {
-        await ValidateProductRequestAsync(request.Name, request.Price, request.Description, cancellationToken);
+        ValidateProductRequest(request.Name, request.Price, request.Description);
 
         if (request.InventoryRequest is not null)
         {
-            await ValidateInventoryRequestAsync(request.InventoryRequest, cancellationToken);
+            ValidateInventoryRequest(request.InventoryRequest);
         }
+
+        await Task.CompletedTask;
     }
 
     protected override async Task ValidateUpdateRequestAsync(UpdateProductRequest request, CancellationToken cancellationToken)
     {
-        await ValidateProductRequestAsync(request.Name, request.Price, request.Description, cancellationToken);
+        ValidateProductRequest(request.Name, request.Price, request.Description);
+        await Task.CompletedTask;
     }
 
-    private static Task ValidateProductRequestAsync(string name, decimal price, string? description, CancellationToken cancellationToken)
+    private static void ValidateProductRequest(string name, decimal price, string? description)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new ArgumentException("O nome do produto é obrigatório.", nameof(name));
-        }
+        ValidationHelper.ValidateRequired(name, nameof(name), "nome do produto");
 
-        if (name.Trim().Length > 150)
-        {
-            throw new ArgumentException("O nome do produto deve ter no máximo 150 caracteres.", nameof(name));
-        }
+        ValidationHelper.ValidateMaxLength(name.Trim(), 150, nameof(name), "nome do produto");
 
-        if (price < 0)
-        {
-            throw new ArgumentException("O preço do produto não pode ser negativo.", nameof(price));
-        }
+        ValidationHelper.ValidateNonNegative(price, nameof(price), "preço do produto");
 
-        if (description is not null && description.Length > 500)
+        if (description is not null)
         {
-            throw new ArgumentException("A descrição do produto deve ter no máximo 500 caracteres.", nameof(description));
+            ValidationHelper.ValidateMaxLength(description, 500, nameof(description), "descrição do produto");
         }
-
-        return Task.CompletedTask;
     }
 
-    private static Task ValidateInventoryRequestAsync(CreateInventoryItemRequest request, CancellationToken cancellationToken)
+    private static void ValidateInventoryRequest(CreateInventoryItemRequest request)
     {
-        if (request.UnitPrice < 0)
-        {
-            throw new ArgumentException("O preço unitário do item de estoque não pode ser negativo.", nameof(request.UnitPrice));
-        }
+        ValidationHelper.ValidateNonNegative(request.UnitPrice, nameof(request.UnitPrice), "preço unitário do item de estoque");
 
-        if (request.MinQuantity < 0)
-        {
-            throw new ArgumentException("A quantidade mínima do item de estoque não pode ser negativa.", nameof(request.MinQuantity));
-        }
-
-        return Task.CompletedTask;
+        ValidationHelper.ValidateNonNegative(request.MinQuantity, nameof(request.MinQuantity), "quantidade mínima do item de estoque");
     }
 
     private static string? NormalizeDescription(string? description)

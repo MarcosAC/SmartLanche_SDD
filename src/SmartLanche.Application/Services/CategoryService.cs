@@ -82,32 +82,26 @@ public class CategoryService : CrudServiceBase<Category, CategoryDto, CreateCate
 
     protected override async Task ValidateCreateRequestAsync(CreateCategoryRequest request, CancellationToken cancellationToken)
     {
-        await ValidateCategoryRequestAsync(request.Name, request.Description, cancellationToken);
+        ValidateCategoryRequest(request.Name, request.Description);
+        await Task.CompletedTask;
     }
 
     protected override async Task ValidateUpdateRequestAsync(UpdateCategoryRequest request, CancellationToken cancellationToken)
     {
-        await ValidateCategoryRequestAsync(request.Name, request.Description, cancellationToken);
+        ValidateCategoryRequest(request.Name, request.Description);
+        await Task.CompletedTask;
     }
 
-    private static Task ValidateCategoryRequestAsync(string name, string? description, CancellationToken cancellationToken)
+    private static void ValidateCategoryRequest(string name, string? description)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new ArgumentException("O nome da categoria é obrigatório.", nameof(name));
-        }
+        ValidationHelper.ValidateRequired(name, nameof(name), "nome da categoria");
 
-        if (name.Trim().Length > 100)
-        {
-            throw new ArgumentException("O nome da categoria deve possuir no máximo 100 caracteres.", nameof(name));
-        }
+        ValidationHelper.ValidateMaxLength(name.Trim(), 100, nameof(name), "nome da categoria");
 
-        if (description is not null && description.Length > 500)
+        if (description is not null)
         {
-            throw new ArgumentException("A descrição da categoria deve possuir no máximo 500 caracteres.", nameof(description));
+            ValidationHelper.ValidateMaxLength(description, 500, nameof(description), "descrição da categoria");
         }
-
-        return Task.CompletedTask;
     }
 
     private static string NormalizeName(string name)

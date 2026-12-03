@@ -13,6 +13,36 @@ public class PaymentService : ScopedServiceBase, IPaymentService
     {
     }
 
+    private static ProcessPaymentResult ValidateOrderForPayment(Order? order, int orderId)
+    {
+        if (order is null)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pedido especificado não existe." };
+        }
+
+        if (order.Status != OrderStatus.InPreparation && order.Status != OrderStatus.Ready)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Apenas pedidos em preparação ou prontos podem receber pagamento." };
+        }
+
+        return null!; // No error
+    }
+
+    private static ProcessPaymentResult ValidatePaymentForReversal(Payment? payment)
+    {
+        if (payment is null)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Pagamento não encontrado." };
+        }
+
+        if (payment.IsReversed)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pagamento já foi estornado." };
+        }
+
+        return null!; // No error
+    }
+
     public async Task<ProcessPaymentResult> ProcessPaymentAsync(ProcessPaymentRequest request, CancellationToken cancellationToken = default)
     {
         return await ExecuteInScopeAsync(async (scope, ct) =>
@@ -22,14 +52,10 @@ public class PaymentService : ScopedServiceBase, IPaymentService
 
             var order = await orderRepository.GetByIdAsync(request.OrderId, ct);
 
-            if (order is null)
+            var validationError = ValidateOrderForPayment(order, request.OrderId);
+            if (validationError != null)
             {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pedido especificado não existe." };
-            }
-
-            if (order.Status != OrderStatus.InPreparation && order.Status != OrderStatus.Ready)
-            {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Apenas pedidos em preparação ou prontos podem receber pagamento." };
+                return validationError;
             }
 
             try
@@ -106,14 +132,10 @@ public class PaymentService : ScopedServiceBase, IPaymentService
 
             var payment = await paymentRepository.GetByIdTrackedAsync(paymentId, ct);
 
-            if (payment is null)
+            var validationError = ValidatePaymentForReversal(payment);
+            if (validationError != null)
             {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Pagamento não encontrado." };
-            }
-
-            if (payment.IsReversed)
-            {
-                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pagamento já foi estornado." };
+                return validationError;
             }
 
             try
