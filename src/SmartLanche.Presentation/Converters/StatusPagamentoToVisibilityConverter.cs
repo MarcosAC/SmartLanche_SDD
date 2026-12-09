@@ -5,11 +5,11 @@ using SmartLanche.Domain.Enums;
 
 namespace SmartLanche.Presentation.Converters;
 
-public sealed class StatusPagamentoToVisibilityConverter : IValueConverter
+public sealed class PaymentStatusToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        if (value is not StatusPagamentoPendente status)
+        if (value is not PaymentStatus status)
         {
             return Visibility.Collapsed;
         }
@@ -21,7 +21,7 @@ public sealed class StatusPagamentoToVisibilityConverter : IValueConverter
             return Visibility.Collapsed;
         }
 
-        return Enum.TryParse<StatusPagamentoPendente>(targetStatus, out var target)
+        return Enum.TryParse<PaymentStatus>(targetStatus, out var target)
             && status == target
             ? Visibility.Visible
             : Visibility.Collapsed;

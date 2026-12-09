@@ -2,85 +2,94 @@ using SmartLanche.Domain.Enums;
 
 namespace SmartLanche.Application.DTOs;
 
-public record PaymentDto(
-    int Id,
-    int OrderId,
-    string? CustomerName,
-    FormaPagamento PaymentMethod,
-    decimal AmountPaid,
-    decimal Change,
-    int Installments,
-    decimal InstallmentAmount,
-    DateTime DateTime,
-    string? Notes,
-    bool IsReversed,
-    DateTime? ReversedAt,
-    string? ReversalReason
-);
+public class PaymentDto
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public string? CustomerName { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
+    public decimal AmountPaid { get; set; }
+    public decimal Change { get; set; }
+    public int Installments { get; set; }
+    public decimal InstallmentAmount { get; set; }
+    public DateTime DateTime { get; set; }
+    public string? Notes { get; set; }
+    public bool IsReversed { get; set; }
+    public DateTime? ReversedAt { get; set; }
+    public string? ReversalReason { get; set; }
+}
 
-public record ProcessPaymentRequest(
-    int OrderId,
-    FormaPagamento PaymentMethod,
-    decimal AmountPaid,
-    int Installments,
-    string? Notes
-);
+public class ProcessPaymentRequest
+{
+    public int OrderId { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
+    public decimal AmountPaid { get; set; }
+    public int Installments { get; set; }
+    public string? Notes { get; set; }
+}
 
-public record ProcessPaymentResult(
-    bool Success,
-    PaymentDto? Payment,
-    string? ErrorMessage
-);
+public class ProcessPaymentResult
+{
+    public bool Success { get; set; }
+    public PaymentDto? Payment { get; set; }
+    public string? ErrorMessage { get; set; }
+}
 
-public record PendingPaymentDto(
-    int Id,
-    int CustomerId,
-    string CustomerName,
-    int OrderId,
-    decimal OriginalAmount,
-    decimal AmountPaid,
-    decimal PendingBalance,
-    DateTime DateTime,
-    StatusPagamentoPendente PaymentStatus,
-    DateTime? PaymentDate,
-    string? Notes,
-    IReadOnlyList<PendingPaymentHistoryDto> History
-);
+public class PendingPaymentDto
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public int OrderId { get; set; }
+    public decimal OriginalAmount { get; set; }
+    public decimal AmountPaid { get; set; }
+    public decimal PendingBalance { get; set; }
+    public DateTime DateTime { get; set; }
+    public PaymentStatus PaymentStatus { get; set; }
+    public DateTime? PaymentDate { get; set; }
+    public string? Notes { get; set; }
+    public IReadOnlyList<PendingPaymentHistoryDto> History { get; set; } = Array.Empty<PendingPaymentHistoryDto>();
+}
 
-public record PendingPaymentHistoryDto(
-    int Id,
-    int PendingPaymentId,
-    decimal AmountPaid,
-    DateTime DateTime,
-    FormaPagamento PaymentMethod,
-    string? Notes
-);
+public class PendingPaymentHistoryDto
+{
+    public int Id { get; set; }
+    public int PendingPaymentId { get; set; }
+    public decimal AmountPaid { get; set; }
+    public DateTime DateTime { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
+    public string? Notes { get; set; }
+}
 
-public record RegisterPendingPaymentRequest(
-    int PendingPaymentId,
-    decimal Amount,
-    FormaPagamento PaymentMethod,
-    string? Notes
-);
+public class RegisterPendingPaymentRequest
+{
+    public int PendingPaymentId { get; set; }
+    public decimal Amount { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
+    public string? Notes { get; set; }
+}
 
-public record RegisterPendingPaymentResult(
-    bool Success,
-    PendingPaymentDto? PendingPayment,
-    string? ErrorMessage
-);
+public class RegisterPendingPaymentResult
+{
+    public bool Success { get; set; }
+    public PendingPaymentDto? PendingPayment { get; set; }
+    public string? ErrorMessage { get; set; }
+}
 
-public record DevedorDto(
-    int CustomerId,
-    string CustomerName,
-    string? CustomerPhone,
-    decimal DebtBalance,
-    int PendingCount,
-    DateTime? LastPendingDate
-);
+public class DebtorDto
+{
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string? CustomerPhone { get; set; }
+    public decimal DebtBalance { get; set; }
+    public int PendingCount { get; set; }
+    public DateTime? LastPendingDate { get; set; }
+}
 
-public record PaymentFilterRequest(
-    string? SearchTerm = null,
-    FormaPagamento? PaymentMethod = null,
-    DateTime? StartDate = null,
-    DateTime? EndDate = null
-);
+public class PaymentFilterRequest
+{
+    public string? SearchTerm { get; set; }
+    public PaymentMethod? PaymentMethod { get; set; }
+    public DateTime? StartDate { get; set; }
+    public DateTime? EndDate { get; set; }
+}

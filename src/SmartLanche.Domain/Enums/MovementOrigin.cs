@@ -7,9 +7,9 @@ public enum MovementOrigin
     [Description("Manual")]
     Manual = 1,
 
-    [Description("Pedido")]
-    Pedido = 2,
+    [Description("Order")]
+    Order = 2,
 
-    [Description("Ajuste")]
-    Ajuste = 3
+    [Description("Adjustment")]
+    Adjustment = 3
 }

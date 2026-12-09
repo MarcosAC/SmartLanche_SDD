@@ -27,29 +27,29 @@ public class Combo : IEntity
     {
         if (string.IsNullOrWhiteSpace(Name))
         {
-            throw new ArgumentException("Nome do combo é obrigatório");
+            throw new ArgumentException("Combo name is required");
         }
 
         if (Price <= 0)
         {
-            throw new ArgumentException("Preço do combo deve ser maior que zero");
+            throw new ArgumentException("Combo price must be greater than zero");
         }
 
         if (ComboItems.Count < 2)
         {
-            throw new ArgumentException("Combo deve ter pelo menos 2 itens componentes");
+            throw new ArgumentException("Combo must have at least 2 component items");
         }
 
         foreach (var item in ComboItems)
         {
             if (item.Product == null)
             {
-                throw new ArgumentException("Todos os itens do combo devem referenciar um produto válido");
+                throw new ArgumentException("All combo items must reference a valid product");
             }
 
             if (item.Quantity <= 0)
             {
-                throw new ArgumentException("Quantidade de cada item deve ser maior que zero");
+                throw new ArgumentException("Quantity of each item must be greater than zero");
             }
         }
     }

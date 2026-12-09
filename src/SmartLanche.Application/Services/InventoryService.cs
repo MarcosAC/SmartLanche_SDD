@@ -19,43 +19,53 @@ public class InventoryService : IInventoryService
         _movementRepository = movementRepository ?? throw new ArgumentNullException(nameof(movementRepository));
     }
 
+    private static void ValidateInventoryItemNotExists(InventoryItem? item, string message)
+    {
+        if (item is not null)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private static void ValidateInventoryItemExists(InventoryItem? item, int id, string paramName)
+    {
+        ValidationHelper.ValidateExists(item, "Item de estoque", id);
+    }
+
     public async Task<InventoryItemDto> CreateAsync(CreateInventoryItemRequest request, CancellationToken cancellationToken = default)
     {
         if (request.ProductId.HasValue)
         {
             var existing = await _inventoryRepository.GetByProductIdAsync(request.ProductId.Value, cancellationToken);
-            if (existing is not null)
-            {
-                throw new InvalidOperationException("Já existe item de estoque para este produto.");
-            }
+            ValidateInventoryItemNotExists(existing, "Já existe um item de estoque para este produto.");
         }
 
         var item = new InventoryItem
         {
             ProductId = request.ProductId,
-            Nome = request.Nome,
-            QuantidadeAtual = request.QuantidadeAtual,
-            QuantidadeMinima = request.QuantidadeMinima,
-            QuantidadeTotalRecebida = request.QuantidadeTotalRecebida,
-            ValorUnitario = request.ValorUnitario,
-            UnidadeMedida = request.UnidadeMedida,
+            Name = request.Name,
+            CurrentQuantity = request.CurrentQuantity,
+            MinQuantity = request.MinQuantity,
+            TotalReceivedQuantity = request.TotalReceivedQuantity,
+            UnitPrice = request.UnitPrice,
+            UnitOfMeasure = request.UnitOfMeasure,
             Notes = request.Notes
         };
 
         item.ValidateForCreate();
 
-        if (item.QuantidadeAtual > 0)
+        if (item.CurrentQuantity > 0)
         {
             var initialMovement = new InventoryMovement
             {
                 InventoryItemId = item.Id,
-                Tipo = InventoryMovementType.Entrada,
-                Motivo = InventoryMovementReason.Compra,
-                Quantidade = item.QuantidadeAtual,
-                ValorUnitario = item.ValorUnitario,
-                DataHora = DateTime.UtcNow,
-                Fornecedor = "Estoque inicial",
-                Notes = "Criação do item de estoque"
+                Type = InventoryMovementType.Entry,
+                Reason = InventoryMovementReason.Purchase,
+                Quantity = item.CurrentQuantity,
+                UnitPrice = item.UnitPrice,
+                DateTime = DateTime.UtcNow,
+                Supplier = "Initial stock",
+                Notes = "Inventory item creation"
             };
             item.Movements.Add(initialMovement);
         }
@@ -69,14 +79,11 @@ public class InventoryService : IInventoryService
     {
         var item = await _inventoryRepository.GetByIdAsync(id, cancellationToken);
 
-        if (item is null)
-        {
-            throw new ArgumentException($"Item de estoque {id} não encontrado.", nameof(id));
-        }
+        ValidateInventoryItemExists(item, id, nameof(id));
 
-        item.QuantidadeMinima = request.QuantidadeMinima;
-        item.ValorUnitario = request.ValorUnitario;
-        item.UnidadeMedida = request.UnidadeMedida;
+        item.MinQuantity = request.MinQuantity;
+        item.UnitPrice = request.UnitPrice;
+        item.UnitOfMeasure = request.UnitOfMeasure;
         item.Notes = request.Notes;
 
         item.ValidateForUpdate();
@@ -86,62 +93,56 @@ public class InventoryService : IInventoryService
         return MapToDto(item);
     }
 
-    public async Task<InventoryMovementDto> RegistrarEntradaAsync(RegistrarEntradaRequest request, CancellationToken cancellationToken = default)
+    public async Task<InventoryMovementDto> RegisterEntryAsync(RegisterEntryRequest request, CancellationToken cancellationToken = default)
     {
         var item = await _inventoryRepository.GetByIdAsync(request.InventoryItemId, cancellationToken);
 
-        if (item is null)
-        {
-            throw new ArgumentException($"Item de estoque {request.InventoryItemId} não encontrado.", nameof(request.InventoryItemId));
-        }
+        ValidateInventoryItemExists(item, request.InventoryItemId, nameof(request.InventoryItemId));
 
-        item.ApplyEntrada(request.Quantidade, request.ValorUnitario, request.Fornecedor, request.Notes);
+        item.ApplyEntry(request.Quantity, request.UnitPrice, request.Supplier, request.Notes);
 
         await _inventoryRepository.UpdateAsync(item, cancellationToken);
         await PersistNewMovementsAsync(item, cancellationToken);
 
         var movement = item.Movements.Last();
 
-        return MapToMovementDto(movement, item.Nome);
+        return MapToMovementDto(movement, item.Name);
     }
 
-    public async Task<InventoryMovementDto> RegistrarSaidaAsync(RegistrarSaidaRequest request, CancellationToken cancellationToken = default)
+    public async Task<InventoryMovementDto> RegisterExitAsync(RegisterExitRequest request, CancellationToken cancellationToken = default)
     {
         var item = await _inventoryRepository.GetByIdAsync(request.InventoryItemId, cancellationToken);
 
-        if (item is null)
-        {
-            throw new ArgumentException($"Item de estoque {request.InventoryItemId} não encontrado.", nameof(request.InventoryItemId));
-        }
+        ValidateInventoryItemExists(item, request.InventoryItemId, nameof(request.InventoryItemId));
 
-        item.ApplySaida(request.Quantidade, request.Motivo, request.Notes);
+        item.ApplyExit(request.Quantity, request.Reason, request.Notes);
 
         await _inventoryRepository.UpdateAsync(item, cancellationToken);
         await PersistNewMovementsAsync(item, cancellationToken);
 
         var movement = item.Movements.Last();
 
-        return MapToMovementDto(movement, item.Nome);
+        return MapToMovementDto(movement, item.Name);
     }
 
-    public async Task<IReadOnlyList<InventoryItemDto>> GetItensBaixosAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<InventoryItemDto>> GetLowStockItemsAsync(CancellationToken cancellationToken = default)
     {
         var items = await _inventoryRepository.GetAllAsync(true, null, cancellationToken);
-        return items.Where(i => i.EstoqueBaixo).Select(MapToDto).ToList();
+        return items.Where(i => i.IsLowStock).Select(MapToDto).ToList();
     }
 
-    public async Task<IReadOnlyList<InventoryItemDto>> GetItensZeradosAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<InventoryItemDto>> GetOutOfStockItemsAsync(CancellationToken cancellationToken = default)
     {
         var items = await _inventoryRepository.GetAllAsync(true, null, cancellationToken);
-        return items.Where(i => i.EstoqueZerado).Select(MapToDto).ToList();
+        return items.Where(i => i.IsOutOfStock).Select(MapToDto).ToList();
     }
 
-    public async Task<decimal> GetValorTotalEstoqueAsync(CancellationToken cancellationToken = default)
+    public async Task<decimal> GetTotalInventoryValueAsync(CancellationToken cancellationToken = default)
     {
-        return await _inventoryRepository.GetValorTotalEstoqueAsync(cancellationToken);
+        return await _inventoryRepository.GetTotalInventoryValueAsync(cancellationToken);
     }
 
-    public async Task BaixaAutomaticaPedidoAsync(int orderId, IReadOnlyList<OrderItem> orderItems, CancellationToken cancellationToken = default)
+    public async Task AutomaticOrderDeductionAsync(int orderId, IReadOnlyList<OrderItem> orderItems, CancellationToken cancellationToken = default)
     {
         // Use TransactionScope to ensure all inventory deductions are atomic
         // Requires: services.AddDbContext<...>(ServiceLifetime.Scoped) and compatible SQL Server
@@ -155,34 +156,34 @@ public class InventoryService : IInventoryService
         scope.Complete();
     }
 
-    public async Task EstornarBaixaPedidoAsync(int orderId, CancellationToken cancellationToken = default)
+    public async Task RevertOrderDeductionAsync(int orderId, CancellationToken cancellationToken = default)
     {
         var movements = await _movementRepository.GetByOrderAsync(orderId, cancellationToken);
 
-        var vendaMovements = movements.Where(m => m.Motivo == InventoryMovementReason.Venda).ToList();
+        var saleMovements = movements.Where(m => m.Reason == InventoryMovementReason.Sale).ToList();
 
-        foreach (var movement in vendaMovements)
+        foreach (var movement in saleMovements)
         {
             var item = await _inventoryRepository.GetByIdAsync(movement.InventoryItemId, cancellationToken);
 
             if (item is not null)
             {
-                item.QuantidadeAtual += movement.Quantidade;
+                item.CurrentQuantity += movement.Quantity;
 
-                var estornoMovement = new InventoryMovement
+                var reversalMovement = new InventoryMovement
                 {
                     InventoryItemId = item.Id,
-                    Tipo = InventoryMovementType.Entrada,
-                    Motivo = InventoryMovementReason.EstornoVenda,
-                    Quantidade = movement.Quantidade,
-                    ValorUnitario = movement.ValorUnitario,
-                    DataHora = DateTime.UtcNow,
+                    Type = InventoryMovementType.Entry,
+                    Reason = InventoryMovementReason.SaleReversal,
+                    Quantity = movement.Quantity,
+                    UnitPrice = movement.UnitPrice,
+                    DateTime = DateTime.UtcNow,
                     OrderId = orderId,
                     ComboId = movement.ComboId,
-                    Notes = $"Estorno de venda - Pedido #{orderId}"
+                    Notes = $"Sale reversal - Order #{orderId}"
                 };
 
-                item.Movements.Add(estornoMovement);
+                item.Movements.Add(reversalMovement);
 
                 await _inventoryRepository.UpdateAsync(item, cancellationToken);
                 await PersistNewMovementsAsync(item, cancellationToken);
@@ -198,21 +199,21 @@ public class InventoryService : IInventoryService
 
             if (inventoryItem is not null)
             {
-                var quantidade = orderItem.Quantity;
+                var quantity = orderItem.Quantity;
 
-                inventoryItem.QuantidadeAtual -= quantidade;
+                inventoryItem.CurrentQuantity -= quantity;
 
                 var movement = new InventoryMovement
                 {
                     InventoryItemId = inventoryItem.Id,
-                    Tipo = InventoryMovementType.Saida,
-                    Motivo = InventoryMovementReason.Venda,
-                    Quantidade = quantidade,
-                    ValorUnitario = inventoryItem.ValorUnitario,
-                    DataHora = DateTime.UtcNow,
+                    Type = InventoryMovementType.Exit,
+                    Reason = InventoryMovementReason.Sale,
+                    Quantity = quantity,
+                    UnitPrice = inventoryItem.UnitPrice,
+                    DateTime = DateTime.UtcNow,
                     OrderId = orderId,
                     ComboId = orderItem.ComboId,
-                    Notes = $"Baixa automática - Pedido #{orderId}"
+                    Notes = $"Automatic deduction - Order #{orderId}"
                 };
 
                 inventoryItem.Movements.Add(movement);
@@ -239,37 +240,41 @@ public class InventoryService : IInventoryService
 
     private static InventoryItemDto MapToDto(InventoryItem item)
     {
-        return new InventoryItemDto(
-            item.Id,
-            item.ProductId,
-            item.Produto?.Name,
-            item.Nome,
-            item.QuantidadeAtual,
-            item.QuantidadeMinima,
-            item.QuantidadeTotalRecebida,
-            item.ValorUnitario,
-            item.UnidadeMedida,
-            item.Notes,
-            item.EstoqueBaixo,
-            item.EstoqueZerado,
-            item.ValorTotalEstoque);
+        return new InventoryItemDto
+        {
+            Id = item.Id,
+            ProductId = item.ProductId,
+            ProductName = item.Product?.Name,
+            Name = item.Name,
+            CurrentQuantity = item.CurrentQuantity,
+            MinQuantity = item.MinQuantity,
+            TotalReceivedQuantity = item.TotalReceivedQuantity,
+            UnitPrice = item.UnitPrice,
+            UnitOfMeasure = item.UnitOfMeasure,
+            Notes = item.Notes,
+            IsLowStock = item.IsLowStock,
+            IsOutOfStock = item.IsOutOfStock,
+            TotalValue = item.TotalValue
+        };
     }
 
-    private static InventoryMovementDto MapToMovementDto(InventoryMovement movement, string itemNome)
+    private static InventoryMovementDto MapToMovementDto(InventoryMovement movement, string itemName)
     {
-        return new InventoryMovementDto(
-            movement.Id,
-            movement.InventoryItemId,
-            itemNome,
-            movement.Tipo,
-            movement.Motivo,
-            movement.Quantidade,
-            movement.ValorUnitario,
-            movement.ValorTotal,
-            movement.DataHora,
-            movement.OrderId,
-            movement.ComboId,
-            movement.Fornecedor,
-            movement.Notes);
+        return new InventoryMovementDto
+        {
+            Id = movement.Id,
+            InventoryItemId = movement.InventoryItemId,
+            ItemName = itemName,
+            Type = movement.Type,
+            Reason = movement.Reason,
+            Quantity = movement.Quantity,
+            UnitPrice = movement.UnitPrice,
+            TotalValue = movement.TotalValue,
+            DateTime = movement.DateTime,
+            OrderId = movement.OrderId,
+            ComboId = movement.ComboId,
+            Supplier = movement.Supplier,
+            Notes = movement.Notes
+        };
     }
 }

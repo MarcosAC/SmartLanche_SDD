@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,6 +27,7 @@ public class ComboServiceTests
         services.AddSingleton<IProductRepository>(productRepository);
         services.AddSingleton<IOrderRepository>(orderRepository);
         services.AddSingleton<IOrderService>(orderService);
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         var serviceProvider = services.BuildServiceProvider();
 
         var service = new ComboService(
@@ -890,7 +892,7 @@ public class ComboServiceTests
 
             if (excludeCancelled)
             {
-                query = query.Where(o => o.Status != OrderStatus.Cancelado);
+                query = query.Where(o => o.Status != OrderStatus.Cancelled);
             }
 
             query = (sortBy?.ToLowerInvariant()) switch
@@ -945,7 +947,7 @@ public class ComboServiceTests
 
         public Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
         {
-            var query = _orders.Where(o => o.Status == OrderStatus.EmPreparacao);
+            var query = _orders.Where(o => o.Status == OrderStatus.InPreparation);
 
             if (customerId.HasValue)
             {
@@ -957,7 +959,7 @@ public class ComboServiceTests
 
         public Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.EmPreparacao));
+            return Task.FromResult(_orders.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.InPreparation));
         }
 
         public Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)
@@ -1013,7 +1015,7 @@ public class ComboServiceTests
             {
                 CustomerId = request.CustomerId,
                 OrderDate = DateTime.Now,
-                Status = OrderStatus.Aberto,
+                Status = OrderStatus.Open,
                 TotalAmount = 0,
                 Notes = string.Empty
             };
@@ -1034,7 +1036,7 @@ public class ComboServiceTests
                 throw new InvalidOperationException("O pedido informado não existe.");
             }
 
-            if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
+            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
             {
                 throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
             }
@@ -1085,7 +1087,7 @@ public class ComboServiceTests
                 throw new InvalidOperationException("O pedido informado não existe.");
             }
 
-            if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
+            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
             {
                 throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
             }
@@ -1116,7 +1118,7 @@ public class ComboServiceTests
                 throw new InvalidOperationException("O pedido informado não existe.");
             }
 
-            if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
+            if (order.Status != OrderStatus.Open && order.Status != OrderStatus.InPreparation)
             {
                 throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
             }
@@ -1157,8 +1159,8 @@ public class ComboServiceTests
             // Allow closing both EmPreparacao and Pronto orders when payment is provided
             var hasPaymentInfo = request.PaymentMethod.HasValue;
             var validStatusForClose = hasPaymentInfo
-                ? (order.Status == OrderStatus.EmPreparacao || order.Status == OrderStatus.Pronto)
-                : order.Status == OrderStatus.Pronto;
+                ? (order.Status == OrderStatus.InPreparation || order.Status == OrderStatus.Ready)
+                : order.Status == OrderStatus.Ready;
 
             if (!validStatusForClose)
             {
@@ -1190,7 +1192,7 @@ public class ComboServiceTests
                 throw new InvalidOperationException("O pedido informado não existe.");
             }
 
-            if (order.Status == OrderStatus.Cancelado)
+            if (order.Status == OrderStatus.Cancelled)
             {
                 throw new InvalidOperationException("O pedido já está cancelado.");
             }
@@ -1228,7 +1230,7 @@ public class ComboServiceTests
         {
             var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
             if (order is null) throw new InvalidOperationException("O pedido informado não existe.");
-            if (order.Status != OrderStatus.EmPreparacao) throw new InvalidOperationException("Apenas pedidos em preparo podem ser marcados como prontos.");
+            if (order.Status != OrderStatus.InPreparation) throw new InvalidOperationException("Apenas pedidos em preparo podem ser marcados como prontos.");
             order.MarkAsReady();
             _orderRepository.UpdateAsync(order, cancellationToken).Wait();
             OrderChanged?.Invoke(this, EventArgs.Empty);
@@ -1239,7 +1241,7 @@ public class ComboServiceTests
         {
             var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
             if (order is null) throw new InvalidOperationException("O pedido informado não existe.");
-            if (order.Status != OrderStatus.Aberto) throw new InvalidOperationException("Apenas pedidos abertos podem iniciar preparação.");
+            if (order.Status != OrderStatus.Open) throw new InvalidOperationException("Apenas pedidos abertos podem iniciar preparação.");
             order.StartPreparation();
             _orderRepository.UpdateAsync(order, cancellationToken).Wait();
             OrderChanged?.Invoke(this, EventArgs.Empty);
@@ -1250,7 +1252,7 @@ public class ComboServiceTests
         {
             var order = _orderRepository.GetByIdAsync(orderId, cancellationToken).Result;
             if (order is null) throw new InvalidOperationException("O pedido informado não existe.");
-            if (order.Status != OrderStatus.Pronto) throw new InvalidOperationException("Apenas pedidos prontos podem ser finalizados.");
+            if (order.Status != OrderStatus.Ready) throw new InvalidOperationException("Apenas pedidos prontos podem ser finalizados.");
             if (!order.OrderItems.Any()) throw new InvalidOperationException("Pedido não pode ser finalizado sem itens.");
             order.Finalize();
             _orderRepository.UpdateAsync(order, cancellationToken).Wait();
@@ -1290,5 +1292,19 @@ public class ComboServiceTests
                 }).ToList()
             };
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 }

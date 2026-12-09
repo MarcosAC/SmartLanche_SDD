@@ -7,14 +7,9 @@ namespace SmartLanche.Application.Services;
 
 public class ProductService : CrudServiceBase<Product, ProductDto, CreateProductRequest, UpdateProductRequest, IProductRepository>, IProductService
 {
-    private readonly IInventoryService _inventoryService;
-
-    public ProductService(
-        IServiceScopeFactory scopeFactory,
-        IInventoryService inventoryService)
+    public ProductService(IServiceScopeFactory scopeFactory)
         : base(scopeFactory)
     {
-        _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
     }
 
     protected override string GetEntityName() => "Produto";
@@ -68,12 +63,13 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
         {
             var repository = scope.ServiceProvider.GetRequiredService<IProductRepository>();
             var categoryRepository = scope.ServiceProvider.GetRequiredService<ICategoryRepository>();
+            var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
 
             var category = await categoryRepository.GetByIdAsync(request.CategoryId, ct);
 
             if (category is null)
             {
-                throw new InvalidOperationException("A categoria informada não existe.");
+                throw new InvalidOperationException("A categoria especificada não existe.");
             }
 
             if (!category.IsActive)
@@ -97,8 +93,18 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
             // Create InventoryItem if requested (now entity.Id is set)
             if (request.InventoryRequest is not null)
             {
-                var inventoryRequest = request.InventoryRequest with { ProductId = product.Id };
-                await _inventoryService.CreateAsync(inventoryRequest, ct);
+                var inventoryRequest = new CreateInventoryItemRequest
+                {
+                    ProductId = product.Id,
+                    Name = request.InventoryRequest.Name,
+                    CurrentQuantity = request.InventoryRequest.CurrentQuantity,
+                    MinQuantity = request.InventoryRequest.MinQuantity,
+                    TotalReceivedQuantity = request.InventoryRequest.TotalReceivedQuantity,
+                    UnitPrice = request.InventoryRequest.UnitPrice,
+                    UnitOfMeasure = request.InventoryRequest.UnitOfMeasure,
+                    Notes = request.InventoryRequest.Notes
+                };
+                await inventoryService.CreateAsync(inventoryRequest, ct);
             }
 
             return MapToDto(product);
@@ -131,7 +137,7 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
 
             if (category is null)
             {
-                throw new InvalidOperationException("A categoria informada não existe.");
+                throw new InvalidOperationException("A categoria especificada não existe.");
             }
 
             if (!category.IsActive)
@@ -155,57 +161,41 @@ public class ProductService : CrudServiceBase<Product, ProductDto, CreateProduct
 
     protected override async Task ValidateCreateRequestAsync(CreateProductRequest request, CancellationToken cancellationToken)
     {
-        await ValidateProductRequestAsync(request.Name, request.Price, request.Description, cancellationToken);
+        ValidateProductRequest(request.Name, request.Price, request.Description);
 
         if (request.InventoryRequest is not null)
         {
-            await ValidateInventoryRequestAsync(request.InventoryRequest, cancellationToken);
+            ValidateInventoryRequest(request.InventoryRequest);
         }
+
+        await Task.CompletedTask;
     }
 
     protected override async Task ValidateUpdateRequestAsync(UpdateProductRequest request, CancellationToken cancellationToken)
     {
-        await ValidateProductRequestAsync(request.Name, request.Price, request.Description, cancellationToken);
+        ValidateProductRequest(request.Name, request.Price, request.Description);
+        await Task.CompletedTask;
     }
 
-    private static Task ValidateProductRequestAsync(string name, decimal price, string? description, CancellationToken cancellationToken)
+    private static void ValidateProductRequest(string name, decimal price, string? description)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new ArgumentException("O nome do produto é obrigatório.", nameof(name));
-        }
+        ValidationHelper.ValidateRequired(name, nameof(name), "nome do produto");
 
-        if (name.Trim().Length > 150)
-        {
-            throw new ArgumentException("O nome do produto deve possuir no máximo 150 caracteres.", nameof(name));
-        }
+        ValidationHelper.ValidateMaxLength(name.Trim(), 150, nameof(name), "nome do produto");
 
-        if (price < 0)
-        {
-            throw new ArgumentException("O preço do produto não pode ser negativo.", nameof(price));
-        }
+        ValidationHelper.ValidateNonNegative(price, nameof(price), "preço do produto");
 
-        if (description is not null && description.Length > 500)
+        if (description is not null)
         {
-            throw new ArgumentException("A descrição do produto deve possuir no máximo 500 caracteres.", nameof(description));
+            ValidationHelper.ValidateMaxLength(description, 500, nameof(description), "descrição do produto");
         }
-
-        return Task.CompletedTask;
     }
 
-    private static Task ValidateInventoryRequestAsync(CreateInventoryItemRequest request, CancellationToken cancellationToken)
+    private static void ValidateInventoryRequest(CreateInventoryItemRequest request)
     {
-        if (request.ValorUnitario < 0)
-        {
-            throw new ArgumentException("O valor unitário do item de estoque não pode ser negativo.", nameof(request.ValorUnitario));
-        }
+        ValidationHelper.ValidateNonNegative(request.UnitPrice, nameof(request.UnitPrice), "preço unitário do item de estoque");
 
-        if (request.QuantidadeMinima < 0)
-        {
-            throw new ArgumentException("A quantidade mínima do item de estoque não pode ser negativa.", nameof(request.QuantidadeMinima));
-        }
-
-        return Task.CompletedTask;
+        ValidationHelper.ValidateNonNegative(request.MinQuantity, nameof(request.MinQuantity), "quantidade mínima do item de estoque");
     }
 
     private static string? NormalizeDescription(string? description)

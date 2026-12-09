@@ -37,53 +37,53 @@ public class Order
 
     public void ValidateStatusTransition(OrderStatus newStatus)
     {
-        if (Status == OrderStatus.Cancelado)
+        if (Status == OrderStatus.Cancelled)
         {
-            throw new InvalidOperationException("Pedidos cancelados não podem ter seu status alterado");
+            throw new InvalidOperationException("Cancelled orders cannot have their status changed.");
         }
 
         var validTransitions = new Dictionary<OrderStatus, OrderStatus[]>
         {
-            [OrderStatus.Aberto] = [OrderStatus.EmPreparacao, OrderStatus.Cancelado],
-            [OrderStatus.EmPreparacao] = [OrderStatus.Pronto, OrderStatus.Finalizado, OrderStatus.Cancelado],
-            [OrderStatus.Pronto] = [OrderStatus.Finalizado, OrderStatus.Cancelado],
-            [OrderStatus.Finalizado] = [],
-            [OrderStatus.Cancelado] = [],
+            [OrderStatus.Open] = [OrderStatus.InPreparation, OrderStatus.Cancelled],
+            [OrderStatus.InPreparation] = [OrderStatus.Ready, OrderStatus.Completed, OrderStatus.Cancelled],
+            [OrderStatus.Ready] = [OrderStatus.Completed, OrderStatus.Cancelled],
+            [OrderStatus.Completed] = [],
+            [OrderStatus.Cancelled] = [],
         };
 
         if (!validTransitions.TryGetValue(Status, out var allowed) || !allowed.Contains(newStatus))
         {
-            throw new InvalidOperationException($"Transição de status inválida: {Status} → {newStatus}");
+            throw new InvalidOperationException($"Invalid status transition: {Status} → {newStatus}");
         }
     }
 
     public void StartPreparation()
     {
-        ValidateStatusTransition(OrderStatus.EmPreparacao);
-        Status = OrderStatus.EmPreparacao;
+        ValidateStatusTransition(OrderStatus.InPreparation);
+        Status = OrderStatus.InPreparation;
         PreparationStartedAt = DateTime.Now;
     }
 
     public void MarkAsReady()
     {
-        ValidateStatusTransition(OrderStatus.Pronto);
-        Status = OrderStatus.Pronto;
+        ValidateStatusTransition(OrderStatus.Ready);
+        Status = OrderStatus.Ready;
     }
 
     public void Finalize()
     {
-        ValidateStatusTransition(OrderStatus.Finalizado);
+        ValidateStatusTransition(OrderStatus.Completed);
         if (!OrderItems.Any())
         {
-            throw new InvalidOperationException("Pedido não pode ser finalizado sem itens");
+            throw new InvalidOperationException("Order cannot be completed without items.");
         }
-        Status = OrderStatus.Finalizado;
+        Status = OrderStatus.Completed;
     }
 
     public void Cancel()
     {
-        ValidateStatusTransition(OrderStatus.Cancelado);
-        Status = OrderStatus.Cancelado;
+        ValidateStatusTransition(OrderStatus.Cancelled);
+        Status = OrderStatus.Cancelled;
         CancelledAt = DateTime.Now;
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Entities;
@@ -5,18 +6,21 @@ using SmartLanche.Domain.Enums;
 using SmartLanche.Presentation.Commands;
 using SmartLanche.Presentation.Services;
 using System.Windows.Input;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SmartLanche.Presentation.ViewModels.Inventory;
 
-public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto, IInventoryService>
+public sealed class InventoryListViewModel : ScopedViewModelBase
 {
-    private readonly IInventoryRepository _inventoryRepository;
     private readonly IToastNotificationService _toastService;
 
     private StockStatus? _filterStatus;
     private string _statusText = string.Empty;
     private decimal _totalInventoryValue;
     private int _totalItemsCount;
+    private string _searchText = string.Empty;
+    private string? _sortColumn;
+    private bool _sortDescending;
 
     public event EventHandler<InventoryItemDto>? RequestAddStock;
     public event EventHandler<InventoryItemDto>? RequestRemoveStock;
@@ -29,12 +33,50 @@ public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto,
     public ICommand EditMinStockCommand { get; }
     public ICommand RefreshCommand { get; }
 
+    public ObservableCollection<InventoryItemDto> Items { get; } = [];
+
     public StockStatus? FilterStatus
     {
         get => _filterStatus;
         set
         {
             if (SetProperty(ref _filterStatus, value))
+            {
+                _ = LoadAsync();
+            }
+        }
+    }
+
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (SetProperty(ref _searchText, value))
+            {
+                _ = LoadAsync();
+            }
+        }
+    }
+
+    public string? SortColumn
+    {
+        get => _sortColumn;
+        set
+        {
+            if (SetProperty(ref _sortColumn, value))
+            {
+                _ = LoadAsync();
+            }
+        }
+    }
+
+    public bool SortDescending
+    {
+        get => _sortDescending;
+        set
+        {
+            if (SetProperty(ref _sortDescending, value))
             {
                 _ = LoadAsync();
             }
@@ -62,12 +104,10 @@ public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto,
     public string TotalInventoryValueFormatted => TotalInventoryValue.ToString("C2", new System.Globalization.CultureInfo("pt-BR"));
 
     public InventoryListViewModel(
-        IInventoryService inventoryService,
-        IInventoryRepository inventoryRepository,
+        IServiceScopeFactory scopeFactory,
         IToastNotificationService toastService)
-        : base(inventoryService)
+        : base(scopeFactory)
     {
-        _inventoryRepository = inventoryRepository ?? throw new ArgumentNullException(nameof(inventoryRepository));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
 
         AddStockCommand = new RelayCommand<InventoryItemDto>(OnAddStock);
@@ -77,20 +117,71 @@ public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto,
         RefreshCommand = new RelayCommand(async _ => await LoadAsync());
     }
 
-    protected override async Task<IReadOnlyList<InventoryItemDto>> GetItemsAsync()
+    public async Task LoadAsync()
     {
-        var items = await _inventoryRepository.GetAllAsync(null, null, CancellationToken.None);
-        return items.Select(MapToDto).ToList();
+        if (IsLoading)
+            return;
+
+        await ExecuteWithLoadingInScopeAsync(async (scope, ct) =>
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<IInventoryRepository>();
+            var items = await repository.GetAllAsync(null, null, ct);
+            var dtos = items.Select(MapToDto).ToList();
+
+            // Apply search filter (client-side)
+            if (!string.IsNullOrWhiteSpace(SearchText))
+            {
+                var searchTerm = SearchText.ToLowerInvariant();
+                dtos = ApplySearchFilter(dtos, searchTerm).ToList();
+            }
+            else if (FilterStatus.HasValue)
+            {
+                dtos = ApplySearchFilter(dtos, string.Empty).ToList();
+            }
+
+            // Apply sorting
+            dtos = ApplySort(dtos).ToList();
+
+            Items.Clear();
+            foreach (var item in dtos)
+            {
+                Items.Add(item);
+            }
+
+            StatusText = $"{Items.Count} itens em estoque";
+            TotalItemsCount = Items.Count;
+            TotalInventoryValue = Items.Sum(i => i.TotalValue);
+        });
     }
 
-    protected override IReadOnlyList<InventoryItemDto> ApplySearchFilter(IReadOnlyList<InventoryItemDto> items, string searchTerm)
+    
+    private static InventoryItemDto MapToDto(InventoryItem item)
+    {
+        return new InventoryItemDto
+        {
+            Id = item.Id,
+            ProductId = item.ProductId,
+            ProductName = item.Product?.Name,
+            Name = item.Name,
+            CurrentQuantity = item.CurrentQuantity,
+            MinQuantity = item.MinQuantity,
+            TotalReceivedQuantity = item.TotalReceivedQuantity,
+            UnitPrice = item.UnitPrice,
+            UnitOfMeasure = item.UnitOfMeasure,
+            Notes = item.Notes,
+            IsLowStock = item.IsLowStock,
+            IsOutOfStock = item.IsOutOfStock,
+            TotalValue = item.TotalValue
+        };
+    }
+
+    private IReadOnlyList<InventoryItemDto> ApplySearchFilter(IReadOnlyList<InventoryItemDto> items, string searchTerm)
     {
         var filtered = items.Where(i =>
             i.Id.ToString().Contains(searchTerm) ||
             i.ProdutoNome?.ToLowerInvariant().Contains(searchTerm) == true ||
             i.Nome?.ToLowerInvariant().Contains(searchTerm) == true ||
-            i.UnidadeMedida?.ToLowerInvariant().Contains(searchTerm) == true
-        );
+            i.UnidadeMedida?.ToLowerInvariant().Contains(searchTerm) == true);
 
         if (FilterStatus.HasValue)
         {
@@ -100,7 +191,7 @@ public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto,
         return filtered.ToList();
     }
 
-    protected override IReadOnlyList<InventoryItemDto> ApplySort(IReadOnlyList<InventoryItemDto> items)
+    private IReadOnlyList<InventoryItemDto> ApplySort(IReadOnlyList<InventoryItemDto> items)
     {
         if (string.IsNullOrWhiteSpace(SortColumn))
         {
@@ -126,59 +217,6 @@ public sealed class InventoryListViewModel : ListViewModelBase<InventoryItemDto,
         };
 
         return SortDescending ? sorted.Reverse().ToList() : sorted.ToList();
-    }
-
-    protected override async Task LoadItemsAsync()
-    {
-        var items = await GetItemsAsync();
-
-        // Apply search filter (client-side) - always apply to include status filter
-        if (!string.IsNullOrWhiteSpace(SearchText))
-        {
-            var searchTerm = SearchText.ToLowerInvariant();
-            items = ApplySearchFilter(items, searchTerm);
-        }
-        else if (FilterStatus.HasValue)
-        {
-            // Apply status filter even when search text is empty
-            items = ApplySearchFilter(items, string.Empty);
-        }
-
-        // Apply sorting
-        items = ApplySort(items);
-
-        Items.Clear();
-        foreach (var item in items)
-        {
-            Items.Add(item);
-        }
-
-        StatusText = $"{Items.Count} itens no estoque";
-        TotalItemsCount = Items.Count;
-        TotalInventoryValue = Items.Sum(i => i.ValorTotalEstoque);
-    }
-
-    public override async Task LoadAsync()
-    {
-        await base.LoadAsync();
-    }
-
-    private static InventoryItemDto MapToDto(InventoryItem item)
-    {
-        return new InventoryItemDto(
-            item.Id,
-            item.ProductId,
-            item.Produto?.Name,
-            item.Nome,
-            item.QuantidadeAtual,
-            item.QuantidadeMinima,
-            item.QuantidadeTotalRecebida,
-            item.ValorUnitario,
-            item.UnidadeMedida,
-            item.Notes,
-            item.EstoqueBaixo,
-            item.EstoqueZerado,
-            item.ValorTotalEstoque);
     }
 
     private void OnAddStock(InventoryItemDto? item)

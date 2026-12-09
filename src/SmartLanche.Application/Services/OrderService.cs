@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Entities;
@@ -5,443 +6,551 @@ using SmartLanche.Domain.Enums;
 
 namespace SmartLanche.Application.Services;
 
-public class OrderService : BaseService, IOrderService
+public class OrderService : ScopedServiceBase, IOrderService
 {
-    private readonly IOrderRepository _orderRepository;
-    private readonly ICustomerRepository _customerRepository;
-    private readonly IProductRepository _productRepository;
-    private readonly IInventoryService _inventoryService;
-    private readonly IOrderPromotionService _orderPromotionService;
-    private readonly IPaymentService _paymentService;
-    private readonly IPendingPaymentService _pendingPaymentService;
-
-    public OrderService(
-        IOrderRepository orderRepository,
-        ICustomerRepository customerRepository,
-        IProductRepository productRepository,
-        IInventoryService inventoryService,
-        IOrderPromotionService orderPromotionService,
-        IPaymentService paymentService,
-        IPendingPaymentService pendingPaymentService)
+    // Order-specific validation helpers
+    private static void ValidateOrderExists(Order? order, int orderId)
     {
-        _orderRepository = orderRepository;
-        _customerRepository = customerRepository;
-        _productRepository = productRepository;
-        _inventoryService = inventoryService;
-        _orderPromotionService = orderPromotionService;
-        _paymentService = paymentService;
-        _pendingPaymentService = pendingPaymentService;
+        ValidationHelper.ValidateExists(order, "O pedido especificado", orderId);
+    }
+
+    private static void ValidateCustomerExists(Customer? customer, int customerId)
+    {
+        ValidationHelper.ValidateExists(customer, "O cliente especificado", customerId);
+    }
+
+    private static void ValidateCustomerActive(Customer customer, string? customMessage = null)
+    {
+        ValidationHelper.ValidateActive(customer, customMessage ?? "Cliente inativo não pode realizar pedidos.");
+    }
+
+    private static void ValidateProductExists(Product? product)
+    {
+        ValidationHelper.ValidateExists(product, "O produto especificado");
+    }
+
+    private static void ValidateProductActive(Product product)
+    {
+        ValidationHelper.ValidateActive(product, "Não é possível adicionar produto inativo ao pedido.");
+    }
+
+    private static void ValidateOrderModifiableStatus(OrderStatus status)
+    {
+        if (status != OrderStatus.Open && status != OrderStatus.InPreparation)
+        {
+            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser modificados.");
+        }
+    }
+
+    private static void ValidateOrderNotCancelled(OrderStatus status)
+    {
+        if (status == OrderStatus.Cancelled)
+        {
+            throw new InvalidOperationException("O pedido já foi cancelado.");
+        }
+    }
+
+    private static void ValidateOrderHasItems(Order order)
+    {
+        if (!order.OrderItems.Any())
+        {
+            throw new InvalidOperationException("O pedido não pode ser fechado sem itens.");
+        }
+    }
+
+    private static void ValidateOrderReadyForFinalize(OrderStatus status)
+    {
+        if (status != OrderStatus.Ready)
+        {
+            throw new InvalidOperationException("Apenas pedidos prontos podem ser finalizados.");
+        }
+    }
+
+    private static void ValidateOrderInPreparation(OrderStatus status)
+    {
+        if (status != OrderStatus.InPreparation)
+        {
+            throw new InvalidOperationException("Apenas pedidos em preparação podem ser marcados como prontos.");
+        }
+    }
+
+    private static void ValidateOrderOpen(OrderStatus status)
+    {
+        if (status != OrderStatus.Open)
+        {
+            throw new InvalidOperationException("Apenas pedidos abertos podem iniciar preparação.");
+        }
+    }
+
+    private static void ValidateQuantityPositive(int quantity, string paramName)
+    {
+        ValidationHelper.ValidateQuantity(quantity, paramName);
+    }
+
+    public OrderService(IServiceScopeFactory scopeFactory)
+        : base(scopeFactory)
+    {
     }
 
     public async Task<IReadOnlyList<ProductSalesDto>> GetTopProductsAsync(int topCount = 5, int days = 7, CancellationToken cancellationToken = default)
     {
-        var orders = await _orderRepository.GetAllAsync(null, null, DateTime.Now.AddDays(-days), null, null, null, true, false, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        var productSales = orders
-            .Where(o => o.Status == OrderStatus.Finalizado)
-            .SelectMany(o => o.OrderItems)
-            .GroupBy(i => i.Product.Name)
-            .Select(g => new ProductSalesDto
-            {
-                ProductName = g.Key,
-                QuantitySold = g.Sum(i => i.Quantity)
-            })
-            .OrderByDescending(p => p.QuantitySold)
-            .Take(topCount)
-            .ToList();
+            var orders = await orderRepository.GetAllAsync(
+                null, null, DateTime.Now.AddDays(-days), null, null, null, true, false, ct);
 
-        return productSales;
+            var productSales = orders
+                .Where(o => o.Status == OrderStatus.Completed)
+                .SelectMany(o => o.OrderItems)
+                .GroupBy(i => i.Product.Name)
+                .Select(g => new ProductSalesDto
+                {
+                    ProductName = g.Key,
+                    QuantitySold = g.Sum(i => i.Quantity)
+                })
+                .OrderByDescending(p => p.QuantitySold)
+                .Take(topCount)
+                .ToList();
+
+            return productSales;
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<OrderDto>> GetAllAsync(OrderFilterRequest? filter = null, CancellationToken cancellationToken = default)
     {
-        var orders = await _orderRepository.GetAllAsync(
-            filter?.Status,
-            filter?.CustomerId,
-            filter?.DateFrom,
-            filter?.DateTo,
-            filter?.SearchTerm,
-            filter?.SortBy,
-            filter?.SortDescending ?? true,
-            filter?.ExcludeCancelled ?? true,
-            cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        return orders.Select(MapToDto).ToList();
+            var orders = await orderRepository.GetAllAsync(
+                filter?.Status,
+                filter?.CustomerId,
+                filter?.DateFrom,
+                filter?.DateTo,
+                filter?.SearchTerm,
+                filter?.SortBy,
+                filter?.SortDescending ?? true,
+                filter?.ExcludeCancelled ?? true,
+                ct);
+
+            return orders.Select(MapToDto).ToList();
+        }, cancellationToken);
     }
 
     public async Task<OrderDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdAsync(id, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        return order is null ? null : MapToDto(order);
+            var order = await orderRepository.GetByIdAsync(id, ct);
+
+            return order is null ? null : MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken = default)
     {
-        if (request.CustomerId.HasValue)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            var customer = await _customerRepository.GetByIdAsync(request.CustomerId.Value, cancellationToken);
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+            var customerRepository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
 
-            if (customer is null)
+            if (request.CustomerId.HasValue)
             {
-                throw new InvalidOperationException("O cliente informado não existe.");
+                var customer = await customerRepository.GetByIdAsync(request.CustomerId.Value, ct);
+
+                ValidateCustomerExists(customer, request.CustomerId.Value);
+                ValidateCustomerActive(customer);
             }
 
-            if (!customer.IsActive)
+            var order = new Order
             {
-                throw new InvalidOperationException("Cliente inativo não pode fazer pedidos.");
+                CustomerId = request.CustomerId,
+                OrderDate = DateTime.Now,
+                Status = OrderStatus.Open,
+                TotalAmount = 0,
+                Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
+            };
+
+            await orderRepository.AddAsync(order, ct);
+
+            // Load customer navigation property for DTO mapping
+            if (order.CustomerId.HasValue)
+            {
+                order.Customer = await customerRepository.GetByIdAsync(order.CustomerId.Value, ct);
             }
-        }
 
-        var order = new Order
-        {
-            CustomerId = request.CustomerId,
-            OrderDate = DateTime.Now,
-            Status = OrderStatus.Aberto,
-            TotalAmount = 0,
-            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
-        };
-
-        await _orderRepository.AddAsync(order, cancellationToken);
-
-        return MapToDto(order);
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> AddItemAsync(AddOrderItemRequest request, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(request.OrderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+            var productRepository = scope.ServiceProvider.GetRequiredService<IProductRepository>();
 
-        if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
-        {
-            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-        var product = await _productRepository.GetByIdAsync(request.ProductId, cancellationToken);
+            ValidateOrderExists(order, request.OrderId);
+            ValidateOrderModifiableStatus(order.Status);
 
-        if (product is null)
-        {
-            throw new InvalidOperationException("O produto informado não existe.");
-        }
+            var product = await productRepository.GetByIdAsync(request.ProductId, ct);
 
-        if (!product.IsActive)
-        {
-            throw new InvalidOperationException("Não é permitido adicionar produto inativo ao pedido.");
-        }
+            ValidateProductExists(product);
+            ValidateProductActive(product);
+            ValidateQuantityPositive(request.Quantity, nameof(request.Quantity));
 
-        if (request.Quantity <= 0)
-        {
-            throw new ArgumentException("A quantidade deve ser maior que zero.", nameof(request.Quantity));
-        }
+            // Merge with existing item if same product (and same combo, if applicable)
+            var existingItem = order.OrderItems
+                .FirstOrDefault(i => i.ProductId == request.ProductId && i.ComboId == request.ComboId);
 
-        // Merge with existing item if same product (and same combo, if applicable)
-        var existingItem = order.OrderItems
-            .FirstOrDefault(i => i.ProductId == request.ProductId && i.ComboId == request.ComboId);
-
-        if (existingItem is not null)
-        {
-            existingItem.Quantity += request.Quantity;
-            existingItem.Validate();
-        }
-        else
-        {
-            var orderItem = new OrderItem
+            if (existingItem is not null)
             {
-                OrderId = request.OrderId,
-                ProductId = request.ProductId,
-                Quantity = request.Quantity,
-                UnitPrice = product.Price,
-                ComboId = request.ComboId
-            };
+                existingItem.Quantity += request.Quantity;
+                existingItem.Validate();
+            }
+            else
+            {
+                var orderItem = new OrderItem
+                {
+                    OrderId = request.OrderId,
+                    ProductId = request.ProductId,
+                    Quantity = request.Quantity,
+                    UnitPrice = product.Price,
+                    ComboId = request.ComboId
+                };
 
-            orderItem.Validate();
-            order.OrderItems.Add(orderItem);
-        }
+                orderItem.Validate();
+                order.OrderItems.Add(orderItem);
+            }
 
-        order.RecalculateTotal();
+            order.RecalculateTotal();
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            await orderRepository.UpdateAsync(order, ct);
 
-        return MapToDto(order);
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> RemoveItemAsync(int orderId, int orderItemId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
-        {
-            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-        var item = order.OrderItems.FirstOrDefault(i => i.Id == orderItemId);
+            ValidateOrderExists(order, orderId);
+            ValidateOrderModifiableStatus(order.Status);
 
-        if (item is null)
-        {
-            throw new InvalidOperationException("Item não encontrado no pedido.");
-        }
+            var item = order.OrderItems.FirstOrDefault(i => i.Id == orderItemId);
 
-        order.OrderItems.Remove(item);
-        order.RecalculateTotal();
+            if (item is null)
+            {
+                throw new InvalidOperationException("Item não encontrado no pedido.");
+            }
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            order.OrderItems.Remove(item);
+            order.RecalculateTotal();
 
-        return MapToDto(order);
+            await orderRepository.UpdateAsync(order, ct);
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> UpdateItemQuantityAsync(UpdateOrderItemRequest request, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(request.OrderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        if (order.Status != OrderStatus.Aberto && order.Status != OrderStatus.EmPreparacao)
-        {
-            throw new InvalidOperationException("Apenas pedidos abertos ou em preparação podem ser alterados.");
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-        var item = order.OrderItems.FirstOrDefault(i => i.Id == request.OrderItemId);
+            ValidateOrderExists(order, request.OrderId);
+            ValidateOrderModifiableStatus(order.Status);
 
-        if (item is null)
-        {
-            throw new InvalidOperationException("Item não encontrado no pedido.");
-        }
+            var item = order.OrderItems.FirstOrDefault(i => i.Id == request.OrderItemId);
 
-        if (request.Quantity <= 0)
-        {
-            throw new ArgumentException("A quantidade deve ser maior que zero.", nameof(request.Quantity));
-        }
+            if (item is null)
+            {
+                throw new InvalidOperationException("Item não encontrado no pedido.");
+            }
 
-        item.Quantity = request.Quantity;
-        item.Validate();
+            ValidateQuantityPositive(request.Quantity, nameof(request.Quantity));
 
-        order.RecalculateTotal();
+            item.Quantity = request.Quantity;
+            item.Validate();
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            order.RecalculateTotal();
 
-        return MapToDto(order);
+            await orderRepository.UpdateAsync(order, ct);
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> CloseAsync(CloseOrderRequest request, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(request.OrderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+            var customerRepository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
+            var paymentService = scope.ServiceProvider.GetRequiredService<IPaymentService>();
+            var pendingPaymentService = scope.ServiceProvider.GetRequiredService<IPendingPaymentService>();
+            var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
 
-        // Allow closing both EmPreparacao and Pronto orders when payment is provided
-        var hasPaymentInfo = request.PaymentMethod.HasValue;
-        var validStatusForClose = hasPaymentInfo
-            ? (order.Status == OrderStatus.EmPreparacao || order.Status == OrderStatus.Pronto)
-            : order.Status == OrderStatus.Pronto;
+            var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-        if (!validStatusForClose)
-        {
-            throw new InvalidOperationException(hasPaymentInfo
-                ? "Apenas pedidos em preparação ou prontos podem ser fechados com pagamento."
-                : "Apenas pedidos prontos podem ser finalizados.");
-        }
+            ValidateOrderExists(order, request.OrderId);
 
-        if (!order.OrderItems.Any())
-        {
-            throw new InvalidOperationException("Pedido não pode ser fechado sem itens.");
-        }
+            // Allow closing both InPreparation and Ready orders when payment is provided
+            var hasPaymentInfo = request.PaymentMethod.HasValue;
+            var validStatusForClose = hasPaymentInfo
+                ? (order.Status == OrderStatus.InPreparation || order.Status == OrderStatus.Ready)
+                : order.Status == OrderStatus.Ready;
 
-        // Process payment if payment info is provided
-        if (hasPaymentInfo)
-        {
-            var paymentRequest = new ProcessPaymentRequest(
-                request.OrderId,
-                request.PaymentMethod.Value,
-                request.AmountPaid ?? 0,
-                request.Installments ?? 1,
-                request.Notes);
-
-            var paymentResult = await _paymentService.ProcessPaymentAsync(paymentRequest, cancellationToken);
-
-            if (!paymentResult.Success)
+            if (!validStatusForClose)
             {
-                throw new InvalidOperationException(paymentResult.ErrorMessage);
+                throw new InvalidOperationException(hasPaymentInfo
+                    ? "Apenas pedidos em preparação ou prontos podem ser fechados com pagamento."
+                    : "Apenas pedidos prontos podem ser finalizados.");
             }
 
-            // If payment is Fiado, validate credit limit before closing
-            if (request.PaymentMethod == FormaPagamento.Fiado && request.CustomerId.HasValue)
+            ValidateOrderHasItems(order);
+
+            // Process payment if payment info is provided
+            if (hasPaymentInfo)
             {
-                var customer = await _customerRepository.GetByIdAsync(request.CustomerId.Value, cancellationToken);
-                if (customer is not null)
+                var paymentRequest = new ProcessPaymentRequest
                 {
-                    var saldoDevedor = await _pendingPaymentService.GetSaldoDevedorAsync(request.CustomerId.Value, cancellationToken);
-                    var novoSaldo = saldoDevedor + order.TotalAmount;
+                    OrderId = request.OrderId,
+                    PaymentMethod = request.PaymentMethod.Value,
+                    AmountPaid = request.AmountPaid ?? 0,
+                    Installments = request.Installments ?? 1,
+                    Notes = request.Notes
+                };
 
-                    if (customer.CreditLimit > 0 && novoSaldo > customer.CreditLimit)
-                    {
-                        throw new InvalidOperationException(
-                            $"Limite de crédito excedido. Saldo devedor atual: R$ {saldoDevedor:N2}, Novo pedido: R$ {order.TotalAmount:N2}, Limite: R$ {customer.CreditLimit:N2}.");
-                    }
+                var paymentResult = await paymentService.ProcessPaymentAsync(paymentRequest, ct);
 
-                    if (!customer.IsActive)
+                if (!paymentResult.Success)
+                {
+                    throw new InvalidOperationException(paymentResult.ErrorMessage);
+                }
+
+                // If payment is OnAccount, validate credit limit before closing
+                if (request.PaymentMethod == PaymentMethod.OnAccount && request.CustomerId.HasValue)
+                {
+                    var customer = await customerRepository.GetByIdAsync(request.CustomerId.Value, ct);
+                    if (customer is not null)
                     {
-                        throw new InvalidOperationException("Cliente inativo não pode fazer pedidos fiados.");
+                        var saldoDevedor = await pendingPaymentService.GetOutstandingBalanceAsync(request.CustomerId.Value, ct);
+                        var novoSaldo = saldoDevedor + order.TotalAmount;
+
+                        if (customer.CreditLimit > 0 && novoSaldo > customer.CreditLimit)
+                        {
+                            throw new InvalidOperationException(
+                                $"Limite de crédito excedido. Saldo atual: {saldoDevedor:N2}, Novo pedido: {order.TotalAmount:N2}, Limite: {customer.CreditLimit:N2}.");
+                        }
+
+                        ValidateCustomerActive(customer, "Cliente inativo não pode realizar pedidos a prazo.");
                     }
                 }
             }
-        }
 
-        order.Finalize();
+            order.Finalize();
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            await orderRepository.UpdateAsync(order, ct);
 
-        // Trigger automatic stock deduction
-        await _inventoryService.BaixaAutomaticaPedidoAsync(order.Id, order.OrderItems.ToList(), cancellationToken);
+            // Trigger automatic stock deduction
+            await inventoryService.AutomaticOrderDeductionAsync(order.Id, order.OrderItems.ToList(), ct);
 
-        // If payment is Fiado, create a pending payment
-        if (hasPaymentInfo && request.PaymentMethod == FormaPagamento.Fiado && request.CustomerId.HasValue)
-        {
-            await _pendingPaymentService.CreateForOrderAsync(
-                request.OrderId,
-                request.CustomerId.Value,
-                order.TotalAmount,
-                request.Notes,
-                cancellationToken);
-        }
+            // If payment is OnAccount, create a pending payment
+            if (hasPaymentInfo && request.PaymentMethod == PaymentMethod.OnAccount && request.CustomerId.HasValue)
+            {
+                await pendingPaymentService.CreateForOrderAsync(
+                    request.OrderId,
+                    request.CustomerId.Value,
+                    order.TotalAmount,
+                    request.Notes,
+                    ct);
+            }
 
-        return MapToDto(order);
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> CancelAsync(CancelOrderRequest request, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(request.OrderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+            var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
 
-        if (order.Status == OrderStatus.Cancelado)
-        {
-            throw new InvalidOperationException("Pedido já foi cancelado.");
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(request.OrderId, ct);
 
-        // For all non-Cancelado statuses, mark as Cancelado and keep in database
-        var wasDelivered = order.Status == OrderStatus.Finalizado || order.Status == OrderStatus.Pronto;
+            ValidateOrderExists(order, request.OrderId);
+            ValidateOrderNotCancelled(order.Status);
 
-        order.Cancel();
+            // For all non-Cancelled statuses, mark as Cancelled and keep in database
+            var wasDelivered = order.Status == OrderStatus.Completed || order.Status == OrderStatus.Ready;
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            order.Cancel();
 
-        // If order was delivered/ready, restore stock
-        if (wasDelivered)
-        {
-            await _inventoryService.EstornarBaixaPedidoAsync(order.Id, cancellationToken);
-        }
+            await orderRepository.UpdateAsync(order, ct);
 
-        return MapToDto(order);
+            // If order was delivered/ready, restore stock
+            if (wasDelivered)
+            {
+                await inventoryService.RevertOrderDeductionAsync(order.Id, ct);
+            }
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task DeleteAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        await _orderRepository.DeleteAsync(order, cancellationToken);
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
+
+            ValidateOrderExists(order, orderId);
+
+            await orderRepository.DeleteAsync(order, ct);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> MarkAsReadyAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        if (order.Status != OrderStatus.EmPreparacao)
-        {
-            throw new InvalidOperationException("Apenas pedidos em preparo podem ser marcados como prontos.");
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-        order.MarkAsReady();
+            ValidateOrderExists(order, orderId);
+            ValidateOrderInPreparation(order.Status);
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            order.MarkAsReady();
 
-        return MapToDto(order);
+            await orderRepository.UpdateAsync(order, ct);
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> FinalizeAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+            var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
 
-        if (order.Status != OrderStatus.Pronto)
-        {
-            throw new InvalidOperationException("Apenas pedidos prontos podem ser finalizados.");
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-        if (!order.OrderItems.Any())
-        {
-            throw new InvalidOperationException("Pedido não pode ser finalizado sem itens.");
-        }
+            ValidateOrderExists(order, orderId);
+            ValidateOrderReadyForFinalize(order.Status);
+            ValidateOrderHasItems(order);
 
-        order.Finalize();
+            order.Finalize();
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            await orderRepository.UpdateAsync(order, ct);
 
-        // Trigger automatic stock deduction
-        await _inventoryService.BaixaAutomaticaPedidoAsync(order.Id, order.OrderItems.ToList(), cancellationToken);
+            // Trigger automatic stock deduction
+            await inventoryService.AutomaticOrderDeductionAsync(order.Id, order.OrderItems.ToList(), ct);
 
-        return MapToDto(order);
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> StartPreparationAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdTrackedAsync(orderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            throw new InvalidOperationException("O pedido informado não existe.");
-        }
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        if (order.Status != OrderStatus.Aberto)
-        {
-            throw new InvalidOperationException("Apenas pedidos abertos podem iniciar preparação.");
-        }
+            var order = await orderRepository.GetByIdTrackedAsync(orderId, ct);
 
-        order.StartPreparation();
+            ValidateOrderExists(order, orderId);
+            ValidateOrderOpen(order.Status);
 
-        await _orderRepository.UpdateAsync(order, cancellationToken);
+            order.StartPreparation();
 
-        return MapToDto(order);
+            await orderRepository.UpdateAsync(order, ct);
+
+            return MapToDto(order);
+        }, cancellationToken);
     }
 
     public async Task<OrderDto> RecalculateWithPromotionsAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        return await _orderPromotionService.RecalculateWithPromotionsAsync(orderId, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var orderPromotionService = scope.ServiceProvider.GetRequiredService<IOrderPromotionService>();
+
+            return await orderPromotionService.RecalculateWithPromotionsAsync(orderId, ct);
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<PromotionDto>> GetAppliedPromotionsAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        return await _orderPromotionService.GetAppliedPromotionsAsync(orderId, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var orderPromotionService = scope.ServiceProvider.GetRequiredService<IOrderPromotionService>();
+
+            return await orderPromotionService.GetAppliedPromotionsAsync(orderId, ct);
+        }, cancellationToken);
+    }
+
+    private static OrderDto MapToDto(Order order)
+    {
+        return new OrderDto
+        {
+            Id = order.Id,
+            CustomerId = order.CustomerId,
+            CustomerName = order.Customer?.Name,
+            OrderDate = order.OrderDate,
+            Status = order.Status,
+            TotalAmount = order.TotalAmount,
+            Notes = order.Notes,
+            PreparationStartedAt = order.PreparationStartedAt,
+            DeliveredAt = order.DeliveredAt,
+            CancelledAt = order.CancelledAt,
+            Items = order.OrderItems.Select(i => new OrderItemDto
+            {
+                Id = i.Id,
+                OrderId = i.OrderId,
+                ProductId = i.ProductId,
+                ProductName = i.Product?.Name ?? string.Empty,
+                Quantity = i.Quantity,
+                UnitPrice = i.UnitPrice,
+                Subtotal = i.Subtotal,
+                ComboId = i.ComboId
+            }).ToList(),
+            Payments = order.Payments.Select(p => new PaymentDto
+            {
+                Id = p.Id,
+                OrderId = p.OrderId,
+                CustomerName = p.Order?.Customer?.Name,
+                PaymentMethod = p.PaymentMethod,
+                AmountPaid = p.AmountPaid,
+                Change = p.Change,
+                Installments = p.Installments,
+                InstallmentAmount = p.InstallmentAmount,
+                DateTime = p.DateTime,
+                Notes = p.Notes,
+                IsReversed = p.IsReversed,
+                ReversedAt = p.ReversedAt,
+                ReversalReason = p.ReversalReason
+            }).ToList()
+        };
     }
 }

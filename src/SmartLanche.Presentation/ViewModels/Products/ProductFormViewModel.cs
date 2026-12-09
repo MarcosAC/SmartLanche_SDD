@@ -179,16 +179,17 @@ public class ProductFormViewModel : FormViewModelBase<ProductDto, CreateProductR
         // Include inventory request if user provided inventory data
         if (QuantidadeMinima > 0 || ValorUnitario > 0 || !string.IsNullOrWhiteSpace(UnidadeMedida) || QuantidadeInicial > 0)
         {
-            request.InventoryRequest = new CreateInventoryItemRequest(
-                ProductId: null, // Will be set by service after product is created
-                Nome: NormalizeStringRequired(Name),
-                QuantidadeAtual: QuantidadeInicial, // Initial stock quantity
-                QuantidadeMinima: QuantidadeMinima,
-                QuantidadeTotalRecebida: QuantidadeInicial, // Initially equals initial stock
-                ValorUnitario: ValorUnitario,
-                UnidadeMedida: NormalizeStringRequired(UnidadeMedida),
-                Notes: NormalizeString(InventoryNotes)
-            );
+            request.InventoryRequest = new CreateInventoryItemRequest
+            {
+                ProductId = null, // Will be set by service after product is created
+                Name = NormalizeStringRequired(Name),
+                CurrentQuantity = QuantidadeInicial, // Initial stock quantity
+                MinQuantity = QuantidadeMinima,
+                TotalReceivedQuantity = QuantidadeInicial, // Initially equals initial stock
+                UnitPrice = ValorUnitario,
+                UnitOfMeasure = NormalizeStringRequired(UnidadeMedida),
+                Notes = NormalizeString(InventoryNotes)
+            };
         }
 
         return request;
@@ -203,7 +204,8 @@ public class ProductFormViewModel : FormViewModelBase<ProductDto, CreateProductR
             CategoryId = SelectedCategory!.Id,
             Price = Price,
             IsCombo = IsCombo,
-            Description = NormalizeString(Description)
+            Description = NormalizeString(Description),
+            IsActive = IsActive
         };
     }
 

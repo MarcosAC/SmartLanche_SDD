@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Entities;
@@ -5,128 +6,172 @@ using SmartLanche.Domain.Enums;
 
 namespace SmartLanche.Application.Services;
 
-public class PaymentService : IPaymentService
+public class PaymentService : ScopedServiceBase, IPaymentService
 {
-    private readonly IPaymentRepository _paymentRepository;
-    private readonly IOrderRepository _orderRepository;
-
-    public PaymentService(
-        IPaymentRepository paymentRepository,
-        IOrderRepository orderRepository)
+    public PaymentService(IServiceScopeFactory scopeFactory)
+        : base(scopeFactory)
     {
-        _paymentRepository = paymentRepository;
-        _orderRepository = orderRepository;
+    }
+
+    private static ProcessPaymentResult ValidateOrderForPayment(Order? order, int orderId)
+    {
+        if (order is null)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pedido especificado não existe." };
+        }
+
+        if (order.Status != OrderStatus.InPreparation && order.Status != OrderStatus.Ready)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Apenas pedidos em preparação ou prontos podem receber pagamento." };
+        }
+
+        return null!; // No error
+    }
+
+    private static ProcessPaymentResult ValidatePaymentForReversal(Payment? payment)
+    {
+        if (payment is null)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "Pagamento não encontrado." };
+        }
+
+        if (payment.IsReversed)
+        {
+            return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = "O pagamento já foi estornado." };
+        }
+
+        return null!; // No error
     }
 
     public async Task<ProcessPaymentResult> ProcessPaymentAsync(ProcessPaymentRequest request, CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdAsync(request.OrderId, cancellationToken);
-
-        if (order is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            return new ProcessPaymentResult(false, null, "O pedido informado não existe.");
-        }
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
+            var orderRepository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
-        if (order.Status != OrderStatus.EmPreparacao && order.Status != OrderStatus.Pronto)
-        {
-            return new ProcessPaymentResult(false, null, "Apenas pedidos em preparação ou prontos podem receber pagamento.");
-        }
+            var order = await orderRepository.GetByIdAsync(request.OrderId, ct);
 
-        try
-        {
-            var payment = new Payment
+            var validationError = ValidateOrderForPayment(order, request.OrderId);
+            if (validationError != null)
             {
-                OrderId = request.OrderId,
-                FormaPagamento = request.PaymentMethod,
-                ValorPago = request.AmountPaid,
-                Parcelas = request.Installments,
-                Notes = request.Notes
-            };
+                return validationError;
+            }
 
-            payment.Validate(order.TotalAmount);
+            try
+            {
+                var payment = new Payment
+                {
+                    OrderId = request.OrderId,
+                    PaymentMethod = request.PaymentMethod,
+                    AmountPaid = request.AmountPaid,
+                    Installments = request.Installments,
+                    Notes = request.Notes
+                };
 
-            await _paymentRepository.AddAsync(payment, cancellationToken);
+                payment.Validate(order.TotalAmount);
 
-            var paymentDto = MapToDto(payment);
+                await paymentRepository.AddAsync(payment, ct);
 
-            return new ProcessPaymentResult(true, paymentDto, null);
-        }
-        catch (ArgumentException ex)
-        {
-            return new ProcessPaymentResult(false, null, ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return new ProcessPaymentResult(false, null, ex.Message);
-        }
+                var paymentDto = MapToDto(payment);
+
+                return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
+            }
+            catch (ArgumentException ex)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
+            }
+        }, cancellationToken);
     }
 
     public async Task<PaymentDto?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        var payment = await _paymentRepository.GetByIdAsync(id, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        return payment is null ? null : MapToDto(payment);
+            var payment = await paymentRepository.GetByIdAsync(id, ct);
+
+            return payment is null ? null : MapToDto(payment);
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<PaymentDto>> GetByOrderIdAsync(int orderId, CancellationToken cancellationToken = default)
     {
-        var payments = await _paymentRepository.GetByOrderIdAsync(orderId, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        return payments.Select(MapToDto).ToList();
+            var payments = await paymentRepository.GetByOrderIdAsync(orderId, ct);
+
+            return payments.Select(MapToDto).ToList();
+        }, cancellationToken);
     }
 
     public async Task<IReadOnlyList<PaymentDto>> GetAllAsync(PaymentFilterRequest? filter = null, CancellationToken cancellationToken = default)
     {
-        var payments = await _paymentRepository.GetAllAsync(filter, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        return payments.Select(MapToDto).ToList();
+            var payments = await paymentRepository.GetAllAsync(filter, ct);
+
+            return payments.Select(MapToDto).ToList();
+        }, cancellationToken);
     }
 
-    public async Task<ProcessPaymentResult> EstornarPaymentAsync(int paymentId, string motivo, CancellationToken cancellationToken = default)
+    public async Task<ProcessPaymentResult> ReversePaymentAsync(int paymentId, string reason, CancellationToken cancellationToken = default)
     {
-        var payment = await _paymentRepository.GetByIdTrackedAsync(paymentId, cancellationToken);
-
-        if (payment is null)
+        return await ExecuteInScopeAsync(async (scope, ct) =>
         {
-            return new ProcessPaymentResult(false, null, "Pagamento não encontrado.");
-        }
+            var paymentRepository = scope.ServiceProvider.GetRequiredService<IPaymentRepository>();
 
-        if (payment.Estornado)
-        {
-            return new ProcessPaymentResult(false, null, "Pagamento já foi estornado.");
-        }
+            var payment = await paymentRepository.GetByIdTrackedAsync(paymentId, ct);
 
-        try
-        {
-            payment.Estornar(motivo);
+            var validationError = ValidatePaymentForReversal(payment);
+            if (validationError != null)
+            {
+                return validationError;
+            }
 
-            await _paymentRepository.UpdateAsync(payment, cancellationToken);
+            try
+            {
+                payment.Reverse(reason);
 
-            var paymentDto = MapToDto(payment);
+                await paymentRepository.UpdateAsync(payment, ct);
 
-            return new ProcessPaymentResult(true, paymentDto, null);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return new ProcessPaymentResult(false, null, ex.Message);
-        }
+                var paymentDto = MapToDto(payment);
+
+                return new ProcessPaymentResult { Success = true, Payment = paymentDto, ErrorMessage = null };
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new ProcessPaymentResult { Success = false, Payment = null, ErrorMessage = ex.Message };
+            }
+        }, cancellationToken);
     }
 
     private static PaymentDto MapToDto(Payment payment)
     {
-        return new PaymentDto(
-            payment.Id,
-            payment.OrderId,
-            payment.Order?.Customer?.Name,
-            payment.FormaPagamento,
-            payment.ValorPago,
-            payment.Troco,
-            payment.Parcelas,
-            payment.ValorParcela,
-            payment.DataHora,
-            payment.Notes,
-            payment.Estornado,
-            payment.EstornoDataHora,
-            payment.EstornoMotivo);
+        return new PaymentDto
+        {
+            Id = payment.Id,
+            OrderId = payment.OrderId,
+            CustomerName = payment.Order?.Customer?.Name,
+            PaymentMethod = payment.PaymentMethod,
+            AmountPaid = payment.AmountPaid,
+            Change = payment.Change,
+            Installments = payment.Installments,
+            InstallmentAmount = payment.InstallmentAmount,
+            DateTime = payment.DateTime,
+            Notes = payment.Notes,
+            IsReversed = payment.IsReversed,
+            ReversedAt = payment.ReversedAt,
+            ReversalReason = payment.ReversalReason
+        };
     }
 }

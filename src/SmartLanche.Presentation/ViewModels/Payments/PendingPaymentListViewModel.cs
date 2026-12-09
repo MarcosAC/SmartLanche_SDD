@@ -17,7 +17,7 @@ public sealed class PendingPaymentListViewModel : ListViewModelBase<PendingPayme
     private readonly IToastNotificationService _toastService;
     private readonly IServiceProvider _services;
 
-    private StatusPagamentoPendente? _selectedStatus;
+    private PaymentStatus? _selectedStatus;
     private int? _selectedCustomerId;
     private CustomerDto? _selectedCustomer;
     private string _customerSearchText = string.Empty;
@@ -28,7 +28,7 @@ public sealed class PendingPaymentListViewModel : ListViewModelBase<PendingPayme
     public ICommand RefreshCommand { get; }
     public ICommand OpenHistoryCommand { get; }
 
-    public StatusPagamentoPendente? SelectedStatus
+    public PaymentStatus? SelectedStatus
     {
         get => _selectedStatus;
         set
@@ -167,9 +167,9 @@ public sealed class PendingPaymentListViewModel : ListViewModelBase<PendingPayme
     {
         if (parameter is not PendingPaymentDto pendingPayment) return;
 
-        if (pendingPayment.PaymentStatus == StatusPagamentoPendente.Pago)
+        if (pendingPayment.PaymentStatus == PaymentStatus.Paid)
         {
-            _toastService.ShowWarning("Esta pendência já está quitada.");
+            _toastService.ShowWarning("Este pagamento pendente já foi pago.");
             return;
         }
 

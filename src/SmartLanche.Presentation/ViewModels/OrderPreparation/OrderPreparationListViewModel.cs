@@ -39,8 +39,8 @@ public sealed class OrderPreparationListViewModel : ListViewModelBase<OrderPrepa
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
 
         RefreshCommand = new RelayCommand(async _ => await LoadAsync());
-        MarkReadyCommand = new RelayCommand<OrderPreparationDto>(async dto => await MarkReadyAsync(dto), dto => dto?.Status == OrderStatus.EmPreparacao);
-        CancelCommand = new RelayCommand<OrderPreparationDto>(async dto => await CancelAsync(dto), dto => dto?.Status != OrderStatus.Cancelado);
+        MarkReadyCommand = new RelayCommand<OrderPreparationDto>(async dto => await MarkReadyAsync(dto), dto => dto?.Status == OrderStatus.InPreparation);
+        CancelCommand = new RelayCommand<OrderPreparationDto>(async dto => await CancelAsync(dto), dto => dto?.Status != OrderStatus.Cancelled);
         ViewDetailCommand = new RelayCommand<OrderPreparationDto>(async dto => await ViewDetailAsync(dto));
 
         Service.OrderChanged += OnOrderChanged;

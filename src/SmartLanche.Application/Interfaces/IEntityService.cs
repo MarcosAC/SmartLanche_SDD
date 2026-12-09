@@ -1,9 +1,14 @@
+using SmartLanche.Domain.Entities;
+
 namespace SmartLanche.Application.Interfaces;
 
-public interface IEntityDto
+/// <summary>
+/// Interface for DTOs that have an Id and IsActive property.
+/// Used for consistent entity DTO support in ViewModels and services.
+/// Inherits from IEntity (which itself inherits from IEntityId).
+/// </summary>
+public interface IEntityDto : IEntity
 {
-    int Id { get; set; }
-    bool IsActive { get; set; }
 }
 
 public interface IEntityService<TDto>

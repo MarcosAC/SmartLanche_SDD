@@ -39,7 +39,7 @@ public class PaymentRepository : IPaymentRepository
             .Include(p => p.Order)
                 .ThenInclude(o => o.Customer)
             .Where(p => p.OrderId == orderId)
-            .OrderByDescending(p => p.DataHora)
+            .OrderByDescending(p => p.DateTime)
             .ToListAsync(cancellationToken);
     }
 
@@ -60,37 +60,35 @@ public class PaymentRepository : IPaymentRepository
 
             if (filter.PaymentMethod.HasValue)
             {
-                query = query.Where(p => p.FormaPagamento == filter.PaymentMethod.Value);
+                query = query.Where(p => p.PaymentMethod == filter.PaymentMethod.Value);
             }
 
             if (filter.StartDate.HasValue)
             {
-                query = query.Where(p => p.DataHora >= filter.StartDate.Value);
+                query = query.Where(p => p.DateTime >= filter.StartDate.Value);
             }
 
             if (filter.EndDate.HasValue)
             {
-                query = query.Where(p => p.DataHora <= filter.EndDate.Value);
+                query = query.Where(p => p.DateTime <= filter.EndDate.Value);
             }
         }
 
         return await query
             .Include(p => p.Order)
                 .ThenInclude(o => o.Customer)
-            .OrderByDescending(p => p.DataHora)
+            .OrderByDescending(p => p.DateTime)
             .ToListAsync(cancellationToken);
     }
 
     public async Task<Payment> AddAsync(Payment payment, CancellationToken cancellationToken = default)
     {
         await _context.Payments.AddAsync(payment, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
         return payment;
     }
 
     public async Task UpdateAsync(Payment payment, CancellationToken cancellationToken = default)
     {
         _context.Entry(payment).State = EntityState.Modified;
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

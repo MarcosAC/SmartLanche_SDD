@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
@@ -21,6 +22,7 @@ public class CustomerServiceTests : IDisposable
         _pendingPaymentRepository = new FakePendingPaymentRepository(_customerRepository);
         services.AddSingleton<ICustomerRepository>(_customerRepository);
         services.AddSingleton<IPendingPaymentRepository>(_pendingPaymentRepository);
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         _serviceProvider = services.BuildServiceProvider();
 
         _service = new CustomerService(_serviceProvider.GetRequiredService<IServiceScopeFactory>(), _pendingPaymentRepository);
@@ -326,51 +328,51 @@ public class CustomerServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetSaldoDevedorAsync_ExistingCustomer_ReturnsCorrectSum()
+    public async Task GetOutstandingBalanceAsync_ExistingCustomer_ReturnsCorrectSum()
     {
         var customer = await CreateCustomerAsync();
         var pendingPayment1 = new PendingPayment
         {
             CustomerId = customer.Id,
             OrderId = 1,
-            ValorOriginal = 100m,
-            ValorPago = 30m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago,
-            DataHora = DateTime.Now
+            OriginalAmount = 100m,
+            AmountPaid = 30m,
+            PaymentStatus = PaymentStatus.Unpaid,
+            DateTime = DateTime.Now
         };
         var pendingPayment2 = new PendingPayment
         {
             CustomerId = customer.Id,
             OrderId = 2,
-            ValorOriginal = 200m,
-            ValorPago = 50m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago,
-            DataHora = DateTime.Now.AddDays(-1)
+            OriginalAmount = 200m,
+            AmountPaid = 50m,
+            PaymentStatus = PaymentStatus.Unpaid,
+            DateTime = DateTime.Now.AddDays(-1)
         };
         await _pendingPaymentRepository.AddAsync(pendingPayment1);
         await _pendingPaymentRepository.AddAsync(pendingPayment2);
 
-        var saldo = await _service.GetSaldoDevedorAsync(customer.Id);
+        var saldo = await _service.GetOutstandingBalanceAsync(customer.Id);
 
         Assert.Equal(220m, saldo);
     }
 
     [Fact]
-    public async Task GetDevedoresAsync_ReturnsDevedorDtos()
+    public async Task GetDebtorsAsync_ReturnsDebtorDtos()
     {
         var customer = await CreateCustomerAsync();
         var pendingPayment = new PendingPayment
         {
             CustomerId = customer.Id,
             OrderId = 1,
-            ValorOriginal = 100m,
-            ValorPago = 0m,
-            StatusPagamento = StatusPagamentoPendente.NaoPago,
-            DataHora = DateTime.Now
+            OriginalAmount = 100m,
+            AmountPaid = 0m,
+            PaymentStatus = PaymentStatus.Unpaid,
+            DateTime = DateTime.Now
         };
         await _pendingPaymentRepository.AddAsync(pendingPayment);
 
-        var devedores = await _service.GetDevedoresAsync();
+        var devedores = await _service.GetDebtorsAsync();
 
         Assert.Single(devedores);
         Assert.Equal(customer.Id, devedores[0].CustomerId);
@@ -472,8 +474,8 @@ public class CustomerServiceTests : IDisposable
         public Task<IReadOnlyList<PendingPayment>> GetAllAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.ToList());
 
-        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(StatusPagamentoPendente status, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.StatusPagamento == status).ToList());
+        public Task<IReadOnlyList<PendingPayment>> GetByStatusAsync(PaymentStatus status, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<PendingPayment>>(_pendingPayments.Where(p => p.PaymentStatus == status).ToList());
 
         public Task<PendingPayment> AddAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
         {
@@ -485,29 +487,45 @@ public class CustomerServiceTests : IDisposable
         public Task UpdateAsync(PendingPayment pendingPayment, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
 
-        public Task<decimal> GetSaldoDevedorAsync(int customerId, CancellationToken cancellationToken = default)
+        public Task<decimal> GetOutstandingBalanceAsync(int customerId, CancellationToken cancellationToken = default)
         {
             var saldo = _pendingPayments
-                .Where(p => p.CustomerId == customerId && p.StatusPagamento == StatusPagamentoPendente.NaoPago)
-                .Sum(p => p.ValorOriginal - p.ValorPago);
+                .Where(p => p.CustomerId == customerId && p.PaymentStatus == PaymentStatus.Unpaid)
+                .Sum(p => p.OriginalAmount - p.AmountPaid);
             return Task.FromResult(saldo);
         }
 
-        public Task<IReadOnlyList<DevedorDto>> GetDevedoresAsync(CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<DebtorDto>> GetDebtorsAsync(CancellationToken cancellationToken = default)
         {
             var devedores = _pendingPayments
-                .Where(p => p.StatusPagamento == StatusPagamentoPendente.NaoPago)
+                .Where(p => p.PaymentStatus == PaymentStatus.Unpaid)
                 .GroupBy(p => p.CustomerId)
-                .Select(g => new DevedorDto(
-                    g.Key,
-                    "Test Customer",
-                    "123456789",
-                    g.Sum(p => p.ValorOriginal - p.ValorPago),
-                    g.Count(),
-                    g.Max(p => p.DataHora)))
+                .Select(g => new DebtorDto
+                {
+                    CustomerId = g.Key,
+                    CustomerName = "Test Customer",
+                    CustomerPhone = "123456789",
+                    DebtBalance = g.Sum(p => p.OriginalAmount - p.AmountPaid),
+                    PendingCount = g.Count(),
+                    LastPendingDate = g.Max(p => p.DateTime)
+                })
                 .OrderByDescending(d => d.DebtBalance)
                 .ToList();
-            return Task.FromResult<IReadOnlyList<DevedorDto>>(devedores);
+            return Task.FromResult<IReadOnlyList<DebtorDto>>(devedores);
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 }

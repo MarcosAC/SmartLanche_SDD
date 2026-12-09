@@ -19,25 +19,25 @@ public class InventoryMovementConfiguration : IEntityTypeConfiguration<Inventory
         builder.Property(m => m.InventoryItemId)
             .IsRequired();
 
-        builder.Property(m => m.Tipo)
+        builder.Property(m => m.Type)
             .IsRequired()
             .HasConversion<int>();
 
-        builder.Property(m => m.Motivo)
+        builder.Property(m => m.Reason)
             .IsRequired()
             .HasConversion<int>();
 
-        builder.Property(m => m.Quantidade)
+        builder.Property(m => m.Quantity)
             .IsRequired()
             .HasColumnType("decimal(18,4)")
             .HasPrecision(18, 4);
 
-        builder.Property(m => m.ValorUnitario)
+        builder.Property(m => m.UnitPrice)
             .IsRequired()
             .HasColumnType("decimal(18,4)")
             .HasPrecision(18, 4);
 
-        builder.Property(m => m.DataHora)
+        builder.Property(m => m.DateTime)
             .IsRequired()
             .HasDefaultValueSql("SYSDATETIME()");
 
@@ -47,7 +47,7 @@ public class InventoryMovementConfiguration : IEntityTypeConfiguration<Inventory
         builder.Property(m => m.ComboId)
             .IsRequired(false);
 
-        builder.Property(m => m.Fornecedor)
+        builder.Property(m => m.Supplier)
             .HasMaxLength(150)
             .IsRequired(false);
 
@@ -61,10 +61,10 @@ public class InventoryMovementConfiguration : IEntityTypeConfiguration<Inventory
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasIndex(m => m.InventoryItemId);
-        builder.HasIndex(m => m.DataHora);
+        builder.HasIndex(m => m.DateTime);
         builder.HasIndex(m => m.OrderId);
         builder.HasIndex(m => m.ComboId);
-        builder.HasIndex(m => m.Tipo);
-        builder.HasIndex(m => m.Motivo);
+        builder.HasIndex(m => m.Type);
+        builder.HasIndex(m => m.Reason);
     }
 }

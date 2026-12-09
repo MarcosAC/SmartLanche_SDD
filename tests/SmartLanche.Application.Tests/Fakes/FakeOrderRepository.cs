@@ -43,7 +43,7 @@ public sealed class FakeOrderRepository : FakeRepositoryBase<Order>, IOrderRepos
 
         if (excludeCancelled)
         {
-            query = query.Where(o => o.Status != OrderStatus.Cancelado);
+            query = query.Where(o => o.Status != OrderStatus.Cancelled);
         }
 
         // Apply sorting
@@ -81,7 +81,7 @@ public sealed class FakeOrderRepository : FakeRepositoryBase<Order>, IOrderRepos
 
     public Task<Order?> GetOpenOrderAsync(int? customerId = null, CancellationToken cancellationToken = default)
     {
-        var query = _entities.Values.Where(o => o.Status == OrderStatus.EmPreparacao);
+        var query = _entities.Values.Where(o => o.Status == OrderStatus.InPreparation);
 
         if (customerId.HasValue)
             query = query.Where(o => o.CustomerId == customerId.Value);
@@ -96,7 +96,7 @@ public sealed class FakeOrderRepository : FakeRepositoryBase<Order>, IOrderRepos
 
     public Task<bool> ExistsOpenOrderForCustomerAsync(int customerId, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(_entities.Values.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.EmPreparacao));
+        return Task.FromResult(_entities.Values.Any(o => o.CustomerId == customerId && o.Status == OrderStatus.InPreparation));
     }
 
     public Task<IReadOnlyList<OrderItem>> GetItemsByOrderAsync(int orderId, CancellationToken cancellationToken = default)

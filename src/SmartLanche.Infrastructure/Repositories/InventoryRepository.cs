@@ -17,7 +17,7 @@ public class InventoryRepository : IInventoryRepository
     public async Task<InventoryItem?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
         return await _context.InventoryItems
-            .Include(i => i.Produto)
+            .Include(i => i.Product)
                 .ThenInclude(p => p.Category)
             .FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
     }
@@ -26,55 +26,53 @@ public class InventoryRepository : IInventoryRepository
     {
         return await _context.InventoryItems
             .AsNoTracking()
-            .Include(i => i.Produto)
+            .Include(i => i.Product)
                 .ThenInclude(p => p.Category)
             .FirstOrDefaultAsync(i => i.ProductId == productId, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<InventoryItem>> GetAllAsync(bool? apenasBaixo, string? searchTerm, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<InventoryItem>> GetAllAsync(bool? lowStockOnly, string? searchTerm, CancellationToken cancellationToken = default)
     {
         var query = _context.InventoryItems
             .AsNoTracking()
-            .Include(i => i.Produto)
+            .Include(i => i.Product)
                 .ThenInclude(p => p.Category)
             .AsQueryable();
 
-        if (apenasBaixo == true)
+        if (lowStockOnly == true)
         {
-            query = query.Where(i => i.QuantidadeAtual <= i.QuantidadeMinima && i.QuantidadeAtual > 0);
+            query = query.Where(i => i.CurrentQuantity <= i.MinQuantity && i.CurrentQuantity > 0);
         }
 
         if (!string.IsNullOrWhiteSpace(searchTerm))
         {
             var term = searchTerm.Trim().ToLower();
             query = query.Where(i =>
-                i.Nome.ToLower().Contains(term) ||
-                (i.Produto != null && i.Produto.Name.ToLower().Contains(term)) ||
+                i.Name.ToLower().Contains(term) ||
+                (i.Product != null && i.Product.Name.ToLower().Contains(term)) ||
                 (i.ProductId.HasValue && i.ProductId.Value.ToString().Contains(term)));
         }
 
         return await query
-            .OrderBy(i => i.Nome)
+            .OrderBy(i => i.Name)
             .ToListAsync(cancellationToken);
     }
 
     public async Task AddAsync(InventoryItem item, CancellationToken cancellationToken = default)
     {
         await _context.InventoryItems.AddAsync(item, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UpdateAsync(InventoryItem item, CancellationToken cancellationToken = default)
     {
         _context.Entry(item).State = EntityState.Modified;
-        await _context.SaveChangesAsync(cancellationToken);
         _context.Entry(item).State = EntityState.Detached;
     }
 
-    public async Task<decimal> GetValorTotalEstoqueAsync(CancellationToken cancellationToken = default)
+    public async Task<decimal> GetTotalInventoryValueAsync(CancellationToken cancellationToken = default)
     {
         return await _context.InventoryItems
             .AsNoTracking()
-            .SumAsync(i => i.QuantidadeAtual * i.ValorUnitario, cancellationToken);
+            .SumAsync(i => i.CurrentQuantity * i.UnitPrice, cancellationToken);
     }
 }

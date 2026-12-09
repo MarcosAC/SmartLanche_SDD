@@ -81,18 +81,15 @@ public class ComboRepository : IComboRepository
     public async Task AddAsync(Combo combo, CancellationToken cancellationToken = default)
     {
         await _context.Combos.AddAsync(combo, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UpdateAsync(Combo combo, CancellationToken cancellationToken = default)
     {
         _context.Entry(combo).State = EntityState.Modified;
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task DeleteAsync(Combo combo, CancellationToken cancellationToken = default)
     {
         _context.Combos.Remove(combo);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 }

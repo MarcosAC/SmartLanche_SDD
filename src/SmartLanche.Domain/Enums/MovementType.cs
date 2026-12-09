@@ -4,9 +4,9 @@ namespace SmartLanche.Domain.Enums;
 
 public enum MovementType
 {
-    [Description("Entrada")]
-    Entrada = 1,
+    [Description("Entry")]
+    Entry = 1,
 
-    [Description("Saída")]
-    Saida = 2
+    [Description("Exit")]
+    Exit = 2
 }

@@ -359,9 +359,9 @@
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Relatório de Inadimplência (Fiado) -->
-        <DataTemplate DataType="{x:Type paymentVm:DevedoresViewModel}">
-            <viewsPayments:DevedoresView/>
+        <!-- Debtors Report (On Account) -->
+        <DataTemplate DataType="{x:Type paymentVm:DebtorsViewModel}">
+            <viewsPayments:DebtorsView/>
         </DataTemplate>
 
         <!-- Pendências (Fiado) -->

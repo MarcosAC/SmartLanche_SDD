@@ -14,68 +14,68 @@ public class PendingPayment
 
     public Order? Order { get; set; }
 
-    public decimal ValorOriginal { get; set; }
+    public decimal OriginalAmount { get; set; }
 
-    public decimal ValorPago { get; set; }
+    public decimal AmountPaid { get; set; }
 
-    public decimal SaldoPendente => ValorOriginal - ValorPago;
+    public decimal PendingBalance => OriginalAmount - AmountPaid;
 
-    public DateTime DataHora { get; set; } = DateTime.Now;
+    public DateTime DateTime { get; set; } = DateTime.Now;
 
-    public StatusPagamentoPendente StatusPagamento { get; set; } = StatusPagamentoPendente.NaoPago;
+    public PaymentStatus PaymentStatus { get; set; } = PaymentStatus.Unpaid;
 
-    public DateTime? DataPagamento { get; set; }
+    public DateTime? PaymentDate { get; set; }
 
     public string? Notes { get; set; }
 
     public ICollection<PendingPaymentHistory> History { get; set; } = new List<PendingPaymentHistory>();
 
-    public void RegistrarPagamento(decimal valor, FormaPagamento formaPagamento, string? observacoes = null)
+    public void RegisterPayment(decimal amount, PaymentMethod paymentMethod, string? notes = null)
     {
-        if (StatusPagamento == StatusPagamentoPendente.Pago)
+        if (PaymentStatus == PaymentStatus.Paid)
         {
-            throw new InvalidOperationException("Pendência já está quitada.");
+            throw new InvalidOperationException("O pagamento pendente já foi pago.");
         }
 
-        if (valor <= 0)
+        if (amount <= 0)
         {
-            throw new ArgumentException("Valor do pagamento deve ser maior que zero.", nameof(valor));
+            throw new ArgumentException("O valor do pagamento deve ser maior que zero.", nameof(amount));
         }
 
-        if (valor > SaldoPendente)
+        if (amount > PendingBalance)
         {
-            throw new ArgumentException($"Valor (R$ {valor:N2}) excede saldo pendente (R$ {SaldoPendente:N2}).", nameof(valor));
+            throw new ArgumentException($"Valor (R$ {amount:N2}) excede o saldo pendente (R$ {PendingBalance:N2}).", nameof(amount));
         }
 
-        ValorPago += valor;
+        AmountPaid += amount;
 
         var history = new PendingPaymentHistory
         {
             PendingPaymentId = Id,
-            ValorPago = valor,
-            DataHora = DateTime.Now,
-            FormaPagamento = formaPagamento,
-            Notes = observacoes
+            AmountPaid = amount,
+            DateTime = DateTime.Now,
+            PaymentMethod = paymentMethod,
+            Notes = notes
         };
 
         History.Add(history);
 
-        if (SaldoPendente <= 0)
+        if (PendingBalance <= 0)
         {
-            StatusPagamento = StatusPagamentoPendente.Pago;
-            DataPagamento = DateTime.Now;
+            PaymentStatus = PaymentStatus.Paid;
+            PaymentDate = DateTime.Now;
         }
     }
 
-    public void Cancelar(string motivo)
+    public void Cancel(string reason)
     {
-        if (StatusPagamento == StatusPagamentoPendente.Pago)
+        if (PaymentStatus == PaymentStatus.Paid)
         {
-            throw new InvalidOperationException("Não é possível cancelar pendência já paga.");
+            throw new InvalidOperationException("Não é possível cancelar pagamento pendente já pago.");
         }
 
-        StatusPagamento = StatusPagamentoPendente.NaoPago;
-        Notes = $"CANCELADA: {motivo}. {Notes}".Trim();
+        PaymentStatus = PaymentStatus.Unpaid;
+        Notes = $"CANCELADO: {reason}. {Notes}".Trim();
     }
 }
 
@@ -87,11 +87,11 @@ public class PendingPaymentHistory
 
     public PendingPayment? PendingPayment { get; set; }
 
-    public decimal ValorPago { get; set; }
+    public decimal AmountPaid { get; set; }
 
-    public DateTime DataHora { get; set; }
+    public DateTime DateTime { get; set; }
 
-    public FormaPagamento FormaPagamento { get; set; }
+    public PaymentMethod PaymentMethod { get; set; }
 
     public string? Notes { get; set; }
 }

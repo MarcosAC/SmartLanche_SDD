@@ -12,8 +12,8 @@
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
         <converters:CountToVisibilityConverter x:Key="CountToVisibilityConverter"/>
         <converters:EnumToDescriptionConverter x:Key="EnumToDescriptionConverter"/>
-        <converters:StatusPagamentoToColorConverter x:Key="StatusPagamentoToColorConverter"/>
-        <converters:StatusPagamentoToVisibilityConverter x:Key="StatusPagamentoToVisibilityConverter"/>
+        <converters:PaymentStatusToColorConverter x:Key="PaymentStatusToColorConverter"/>
+        <converters:PaymentStatusToVisibilityConverter x:Key="PaymentStatusToVisibilityConverter"/>
 
         <Style x:Key="CenterAlignStyle" TargetType="TextBlock">
             <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -119,7 +119,7 @@
                                Style="{StaticResource FormLabelStyle}"/>
                     <controls:StatusFilterComboBox
                         SelectedValue="{Binding SelectedStatus, UpdateSourceTrigger=PropertyChanged}"
-                        EnumType="{x:Type domain:StatusPagamentoPendente}"
+                        EnumType="{x:Type domain:PaymentStatus}"
                         IncludeAllOption="True"
                         AllOptionText="Todos"
                         Width="180"/>
@@ -173,17 +173,17 @@
                                             ElementStyle="{StaticResource CenterAlignStyle}"/>
 
                         <DataGridTextColumn Header="Valor Original (R$)"
-                                            Binding="{Binding OriginalAmount, StringFormat='C2', ConverterCulture='pt-BR'}"
+                                            Binding="{Binding OriginalAmount, StringFormat='C2'}"
                                             Width="130"
                                             ElementStyle="{StaticResource RightAlignStyle}"/>
 
                         <DataGridTextColumn Header="Valor Pago (R$)"
-                                            Binding="{Binding AmountPaid, StringFormat='C2', ConverterCulture='pt-BR'}"
+                                            Binding="{Binding AmountPaid, StringFormat='C2'}"
                                             Width="120"
                                             ElementStyle="{StaticResource RightAlignStyle}"/>
 
                         <DataGridTextColumn Header="Saldo (R$)"
-                                            Binding="{Binding PendingBalance, StringFormat='C2', ConverterCulture='pt-BR'}"
+                                            Binding="{Binding PendingBalance, StringFormat='C2'}"
                                             Width="120"
                                             ElementStyle="{StaticResource RightAlignStyle}"/>
 
@@ -197,7 +197,7 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding PaymentStatus, Converter={StaticResource EnumToDescriptionConverter}}"
-                                               Foreground="{Binding PaymentStatus, Converter={StaticResource StatusPagamentoToColorConverter}}"
+                                               Foreground="{Binding PaymentStatus, Converter={StaticResource PaymentStatusToColorConverter}}"
                                                FontWeight="SemiBold"
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center"/>
@@ -213,7 +213,7 @@
                                             Style="{StaticResource PrimaryButtonStyle}"
                                             Padding="6,3"
                                             MinWidth="100"
-                                            Visibility="{Binding PaymentStatus, Converter={StaticResource StatusPagamentoToVisibilityConverter}, ConverterParameter=NaoPago}"
+                                            Visibility="{Binding PaymentStatus, Converter={StaticResource PaymentStatusToVisibilityConverter}, ConverterParameter=Unpaid}"
                                             Command="{Binding DataContext.RegisterPaymentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"/>
                                 </DataTemplate>

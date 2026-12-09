@@ -42,7 +42,7 @@ public class TestDevedores
                 {
                     CustomerId = customer.Id,
                     OrderDate = DateTime.Now,
-                    Status = OrderStatus.EmPreparacao,
+                    Status = OrderStatus.InPreparation,
                     TotalAmount = 51.00m,
                     Notes = string.Empty
                 };
@@ -60,30 +60,30 @@ public class TestDevedores
                 {
                     OrderId = order.Id,
                     CustomerId = customer.Id,
-                    ValorOriginal = 51.00m,
-                    ValorPago = 0m,
-                    DataHora = DateTime.Now,
-                    StatusPagamento = StatusPagamentoPendente.NaoPago,
+                    OriginalAmount = 51.00m,
+                    AmountPaid = 0m,
+                    DateTime = DateTime.Now,
+                    PaymentStatus = PaymentStatus.Unpaid,
                     Notes = "Teste"
                 };
                 await pendingPaymentRepository.AddAsync(pendingPayment);
             }
 
-            // Test GetDevedoresAsync in a new context
+            // Test GetDebtorsAsync in a new context
             await using (var context = new ApplicationDbContext(options))
             {
                 var pendingPaymentRepository = new PendingPaymentRepository(context);
-                var devedores = await pendingPaymentRepository.GetDevedoresAsync();
+                var debtors = await pendingPaymentRepository.GetDebtorsAsync();
 
-                Console.WriteLine($"Found {devedores.Count} devedores");
-                foreach (var d in devedores)
+                Console.WriteLine($"Found {debtors.Count} debtors");
+                foreach (var d in debtors)
                 {
                     Console.WriteLine($"  {d.CustomerId} - {d.CustomerName} - {d.DebtBalance:C}");
                 }
 
-                Assert.Single(devedores);
-                Assert.Equal("João Silva", devedores[0].CustomerName);
-                Assert.Equal(51.00m, devedores[0].DebtBalance);
+                Assert.Single(debtors);
+                Assert.Equal("João Silva", debtors[0].CustomerName);
+                Assert.Equal(51.00m, debtors[0].DebtBalance);
             }
         }
         finally

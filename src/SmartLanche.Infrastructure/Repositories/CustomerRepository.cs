@@ -40,15 +40,11 @@ public class CustomerRepository : ICustomerRepository
     public async Task AddAsync(Customer customer, CancellationToken cancellationToken = default)
     {
         await _context.Customers.AddAsync(customer, cancellationToken);
-
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task UpdateAsync(Customer customer, CancellationToken cancellationToken = default)
     {
         _context.Entry(customer).State = EntityState.Modified;
-
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<bool> ExistsAsync(int id, CancellationToken cancellationToken = default)

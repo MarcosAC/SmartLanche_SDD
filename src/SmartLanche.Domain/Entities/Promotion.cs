@@ -65,27 +65,27 @@ public class Promotion : IEntity
     {
         if (string.IsNullOrWhiteSpace(Name))
         {
-            throw new ArgumentException("Nome da promoção é obrigatório");
+            throw new ArgumentException("Promotion name is required");
         }
 
         if (DiscountValue <= 0)
         {
-            throw new ArgumentException("Valor do desconto deve ser maior que zero");
+            throw new ArgumentException("Discount value must be greater than zero");
         }
 
         if (DiscountType == DiscountType.Percentage && DiscountValue > 100)
         {
-            throw new ArgumentException("Desconto percentual não pode exceder 100%");
+            throw new ArgumentException("Percentage discount cannot exceed 100%");
         }
 
         if (EndDate.HasValue && EndDate.Value.Date < StartDate.Date)
         {
-            throw new ArgumentException("Data de fim não pode ser anterior à data de início");
+            throw new ArgumentException("End date cannot be before start date");
         }
 
         if (Priority < 0)
         {
-            throw new ArgumentException("Prioridade não pode ser negativa");
+            throw new ArgumentException("Priority cannot be negative");
         }
     }
 }

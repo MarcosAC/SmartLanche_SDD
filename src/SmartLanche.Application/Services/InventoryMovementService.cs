@@ -18,9 +18,9 @@ public class InventoryMovementService : IInventoryMovementService
         _inventoryRepository = inventoryRepository ?? throw new ArgumentNullException(nameof(inventoryRepository));
     }
 
-    public async Task<IReadOnlyList<InventoryMovementDto>> GetByItemAsync(int itemId, DateTime? dataInicio, DateTime? dataFim, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<InventoryMovementDto>> GetByItemAsync(int itemId, DateTime? fromDate, DateTime? toDate, CancellationToken cancellationToken = default)
     {
-        var movements = await _movementRepository.GetByItemAsync(itemId, dataInicio, dataFim, cancellationToken);
+        var movements = await _movementRepository.GetByItemAsync(itemId, fromDate, toDate, cancellationToken);
         return await MapMovementsToDto(movements, cancellationToken);
     }
 
@@ -32,10 +32,10 @@ public class InventoryMovementService : IInventoryMovementService
 
     public async Task<IReadOnlyList<InventoryMovementDto>> GetFilteredAsync(
         int? itemId,
-        DateTime? dataInicio,
-        DateTime? dataFim,
-        InventoryMovementType? tipo,
-        InventoryMovementReason? motivo,
+        DateTime? fromDate,
+        DateTime? toDate,
+        InventoryMovementType? type,
+        InventoryMovementReason? reason,
         int? orderId,
         int? comboId,
         string? searchTerm,
@@ -45,14 +45,14 @@ public class InventoryMovementService : IInventoryMovementService
     {
         if (itemId.HasValue)
         {
-            var movements = await _movementRepository.GetByItemAsync(itemId.Value, dataInicio, dataFim, cancellationToken);
-            return await ApplyFiltersAndMap(movements, tipo, motivo, orderId, comboId, searchTerm, page, pageSize, cancellationToken);
+            var movements = await _movementRepository.GetByItemAsync(itemId.Value, fromDate, toDate, cancellationToken);
+            return await ApplyFiltersAndMap(movements, type, reason, orderId, comboId, searchTerm, page, pageSize, cancellationToken);
         }
 
         if (orderId.HasValue)
         {
             var movements = await _movementRepository.GetByOrderAsync(orderId.Value, cancellationToken);
-            return await ApplyFiltersAndMap(movements, tipo, motivo, orderId, comboId, searchTerm, page, pageSize, cancellationToken);
+            return await ApplyFiltersAndMap(movements, type, reason, orderId, comboId, searchTerm, page, pageSize, cancellationToken);
         }
 
         var allItems = await _inventoryRepository.GetAllAsync(null, null, cancellationToken);
@@ -60,18 +60,18 @@ public class InventoryMovementService : IInventoryMovementService
 
         foreach (var item in allItems)
         {
-            var itemMovements = await _movementRepository.GetByItemAsync(item.Id, dataInicio, dataFim, cancellationToken);
+            var itemMovements = await _movementRepository.GetByItemAsync(item.Id, fromDate, toDate, cancellationToken);
             allMovements.AddRange(itemMovements);
         }
 
-        return await ApplyFiltersAndMap(allMovements, tipo, motivo, orderId, comboId, searchTerm, page, pageSize, cancellationToken);
+        return await ApplyFiltersAndMap(allMovements, type, reason, orderId, comboId, searchTerm, page, pageSize, cancellationToken);
     }
 
     private async Task<IReadOnlyList<InventoryMovementDto>> MapMovementsToDto(IReadOnlyList<InventoryMovement> movements, CancellationToken cancellationToken)
     {
         var result = new List<InventoryMovementDto>();
 
-        foreach (var movement in movements.OrderByDescending(m => m.DataHora))
+        foreach (var movement in movements.OrderByDescending(m => m.DateTime))
         {
             var item = await GetItemNameAsync(movement.InventoryItemId, cancellationToken);
             result.Add(MapToDto(movement, item));
@@ -83,13 +83,13 @@ public class InventoryMovementService : IInventoryMovementService
     private async Task<string> GetItemNameAsync(int itemId, CancellationToken cancellationToken)
     {
         var item = await _inventoryRepository.GetByIdAsync(itemId, cancellationToken);
-        return item?.Nome ?? $"Item #{itemId}";
+        return item?.Name ?? $"Item #{itemId}";
     }
 
     private async Task<IReadOnlyList<InventoryMovementDto>> ApplyFiltersAndMap(
         IReadOnlyList<InventoryMovement> movements,
-        InventoryMovementType? tipo,
-        InventoryMovementReason? motivo,
+        InventoryMovementType? type,
+        InventoryMovementReason? reason,
         int? orderId,
         int? comboId,
         string? searchTerm,
@@ -99,11 +99,11 @@ public class InventoryMovementService : IInventoryMovementService
     {
         IEnumerable<InventoryMovement> query = movements;
 
-        if (tipo.HasValue)
-            query = query.Where(m => m.Tipo == tipo.Value);
+        if (type.HasValue)
+            query = query.Where(m => m.Type == type.Value);
 
-        if (motivo.HasValue)
-            query = query.Where(m => m.Motivo == motivo.Value);
+        if (reason.HasValue)
+            query = query.Where(m => m.Reason == reason.Value);
 
         if (orderId.HasValue)
             query = query.Where(m => m.OrderId == orderId.Value);
@@ -121,7 +121,7 @@ public class InventoryMovementService : IInventoryMovementService
         }
 
         var paged = query
-            .OrderByDescending(m => m.DataHora)
+            .OrderByDescending(m => m.DateTime)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToList();
@@ -137,21 +137,23 @@ public class InventoryMovementService : IInventoryMovementService
         return result;
     }
 
-    private static InventoryMovementDto MapToDto(InventoryMovement movement, string itemNome)
+    private static InventoryMovementDto MapToDto(InventoryMovement movement, string itemName)
     {
-        return new InventoryMovementDto(
-            movement.Id,
-            movement.InventoryItemId,
-            itemNome,
-            movement.Tipo,
-            movement.Motivo,
-            movement.Quantidade,
-            movement.ValorUnitario,
-            movement.ValorTotal,
-            movement.DataHora,
-            movement.OrderId,
-            movement.ComboId,
-            movement.Fornecedor,
-            movement.Notes);
+        return new InventoryMovementDto
+        {
+            Id = movement.Id,
+            InventoryItemId = movement.InventoryItemId,
+            ItemName = itemName,
+            Type = movement.Type,
+            Reason = movement.Reason,
+            Quantity = movement.Quantity,
+            UnitPrice = movement.UnitPrice,
+            TotalValue = movement.TotalValue,
+            DateTime = movement.DateTime,
+            OrderId = movement.OrderId,
+            ComboId = movement.ComboId,
+            Supplier = movement.Supplier,
+            Notes = movement.Notes
+        };
     }
 }

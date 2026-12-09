@@ -13,36 +13,36 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 
         builder.HasKey(payment => payment.Id);
 
-        builder.Property(payment => payment.FormaPagamento)
+        builder.Property(payment => payment.PaymentMethod)
             .IsRequired()
             .HasConversion<int>();
 
-        builder.Property(payment => payment.ValorPago)
+        builder.Property(payment => payment.AmountPaid)
             .IsRequired()
             .HasColumnType("decimal(18,2)")
             .HasPrecision(18, 2);
 
-        builder.Property(payment => payment.Troco)
+        builder.Property(payment => payment.Change)
             .IsRequired()
             .HasColumnType("decimal(18,2)")
             .HasPrecision(18, 2);
 
-        builder.Property(payment => payment.Parcelas)
+        builder.Property(payment => payment.Installments)
             .IsRequired();
 
-        builder.Property(payment => payment.DataHora)
+        builder.Property(payment => payment.DateTime)
             .IsRequired();
 
         builder.Property(payment => payment.Notes)
             .HasMaxLength(500);
 
-        builder.Property(payment => payment.Estornado)
+        builder.Property(payment => payment.IsReversed)
             .IsRequired();
 
-        builder.Property(payment => payment.EstornoDataHora)
+        builder.Property(payment => payment.ReversedAt)
             .IsRequired(false);
 
-        builder.Property(payment => payment.EstornoMotivo)
+        builder.Property(payment => payment.ReversalReason)
             .HasMaxLength(500);
 
         builder.HasOne(payment => payment.Order)

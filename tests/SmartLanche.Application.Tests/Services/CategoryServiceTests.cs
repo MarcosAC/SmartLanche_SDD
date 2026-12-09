@@ -1,3 +1,7 @@
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmartLanche.Application.DTOs;
 using SmartLanche.Application.Interfaces;
@@ -17,6 +21,7 @@ public class CategoryServiceTests : IDisposable
         var services = new ServiceCollection();
         _repository = new FakeCategoryRepository();
         services.AddSingleton(_repository);
+        services.AddSingleton<IApplicationDbContext>(new FakeApplicationDbContext());
         _serviceProvider = services.BuildServiceProvider();
 
         _service = new CategoryService(_serviceProvider.GetRequiredService<IServiceScopeFactory>());
@@ -233,5 +238,19 @@ public class CategoryServiceTests : IDisposable
 
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class FakeApplicationDbContext : IApplicationDbContext
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0);
+
+        public void Dispose()
+        {
+            // No-op
+        }
+
+        public DbSet<TEntity> Set<TEntity>() where TEntity : class
+            => throw new NotImplementedException("FakeApplicationDbContext.Set<TEntity> not implemented for tests");
     }
 }

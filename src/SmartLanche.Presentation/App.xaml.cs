@@ -64,6 +64,7 @@ public partial class App : System.Windows.Application
 
                     // Entity Framework Core - Scoped to share DbContext across repositories in one operation
                     services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connectionString), ServiceLifetime.Scoped);
+                    services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
 
                     // Repositories - Scoped to share DbContext within one operation
                     services.AddScoped<IProductRepository, ProductRepository>();
@@ -78,18 +79,18 @@ public partial class App : System.Windows.Application
                     services.AddScoped<IInventoryMovementRepository, InventoryMovementRepository>();
 
                     // Application services - Scoped to share DbContext within one operation
-                    services.AddScoped<IProductService, ProductService>();
+                    services.AddScoped<IProductService>(sp => new ProductService(sp.GetRequiredService<IServiceScopeFactory>()));
                     services.AddScoped<ICategoryService, CategoryService>();
                     services.AddScoped<ICustomerService, CustomerService>();
-                    services.AddScoped<IOrderService, OrderService>();
-                    services.AddScoped<IOrderPreparationService, OrderPreparationService>();
+                    services.AddScoped<IOrderService>(sp => new OrderService(sp.GetRequiredService<IServiceScopeFactory>()));
+                    services.AddScoped<IOrderPreparationService>(sp => new OrderPreparationService(sp.GetRequiredService<IServiceScopeFactory>()));
                     services.AddScoped<IPromotionService, PromotionService>();
                     services.AddScoped<IComboService, ComboService>();
-                    services.AddScoped<IPaymentService, PaymentService>();
-                    services.AddScoped<IPendingPaymentService, PendingPaymentService>();
+                    services.AddScoped<IPaymentService>(sp => new PaymentService(sp.GetRequiredService<IServiceScopeFactory>()));
+                    services.AddScoped<IPendingPaymentService>(sp => new PendingPaymentService(sp.GetRequiredService<IServiceScopeFactory>()));
                     services.AddScoped<IInventoryService, InventoryService>();
                     services.AddScoped<IInventoryMovementService, InventoryMovementService>();
-                    services.AddScoped<IOrderPromotionService, OrderPromotionService>();
+                    services.AddScoped<IOrderPromotionService>(sp => new OrderPromotionService(sp.GetRequiredService<IServiceScopeFactory>()));
 
                     // ViewModels
                     services.AddTransient<MainViewModel>();
@@ -130,7 +131,7 @@ public partial class App : System.Windows.Application
                     services.AddTransient<PaymentListViewModel>();
 
                     services.AddTransient<PendingPaymentHistoryViewModel>();
-                    services.AddTransient<DevedoresViewModel>();
+                    services.AddTransient<DebtorsViewModel>();
 
                     // Main window
                     services.AddTransient<MainWindow>();

@@ -17,16 +17,15 @@ namespace SmartLanche.Application.Services;
 /// <typeparam name="TUpdateRequest">The update request type (must have Id property)</typeparam>
 /// <typeparam name="TRepository">The repository type</typeparam>
 public abstract class CrudServiceBase<TEntity, TDto, TCreateRequest, TUpdateRequest, TRepository>
+    : ScopedServiceBase
     where TEntity : class, SmartLanche.Domain.Entities.IEntity
     where TDto : class, IEntityDto
     where TUpdateRequest : class, SmartLanche.Domain.Entities.IEntityId
     where TRepository : class
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-
     protected CrudServiceBase(IServiceScopeFactory scopeFactory)
+        : base(scopeFactory)
     {
-        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
     }
 
     /// <summary>
@@ -36,20 +35,11 @@ public abstract class CrudServiceBase<TEntity, TDto, TCreateRequest, TUpdateRequ
         Func<TRepository, CancellationToken, Task<TResult>> operation,
         CancellationToken cancellationToken = default)
     {
-        using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<TRepository>();
-        return await operation(repository, cancellationToken);
-    }
-
-    /// <summary>
-    /// Executes an operation within a new scope with access to the full service provider.
-    /// </summary>
-    protected async Task<TResult> ExecuteInScopeAsync<TResult>(
-        Func<IServiceScope, CancellationToken, Task<TResult>> operation,
-        CancellationToken cancellationToken = default)
-    {
-        using var scope = _scopeFactory.CreateScope();
-        return await operation(scope, cancellationToken);
+        return await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<TRepository>();
+            return await operation(repository, ct);
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -59,9 +49,11 @@ public abstract class CrudServiceBase<TEntity, TDto, TCreateRequest, TUpdateRequ
         Func<TRepository, CancellationToken, Task> operation,
         CancellationToken cancellationToken = default)
     {
-        using var scope = _scopeFactory.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<TRepository>();
-        await operation(repository, cancellationToken);
+        await ExecuteInScopeAsync(async (scope, ct) =>
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<TRepository>();
+            await operation(repository, ct);
+        }, cancellationToken);
     }
 
     /// <summary>

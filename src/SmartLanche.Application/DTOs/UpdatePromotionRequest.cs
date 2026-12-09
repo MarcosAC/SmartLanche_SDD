@@ -1,9 +1,9 @@
+using SmartLanche.Application.Interfaces;
 using SmartLanche.Domain.Enums;
-using SmartLanche.Domain.Entities;
 
 namespace SmartLanche.Application.DTOs;
 
-public class UpdatePromotionRequest : IEntityId
+public class UpdatePromotionRequest : IEntityDto
 {
     public int Id { get; set; }
 

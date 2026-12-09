@@ -61,13 +61,13 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             // Get all orders to compute metrics
             var orders = await _orderService.GetAllAsync(null);
 
-            // Open orders count (Aberto + EmPreparacao + Pronto)
-            OpenOrdersCount = orders.Count(o => o.Status == OrderStatus.Aberto || o.Status == OrderStatus.EmPreparacao || o.Status == OrderStatus.Pronto);
+            // Open orders count (Open + InPreparation + Ready)
+            OpenOrdersCount = orders.Count(o => o.Status == OrderStatus.Open || o.Status == OrderStatus.InPreparation || o.Status == OrderStatus.Ready);
 
             // Today's revenue (finalized orders today)
             var today = DateTime.Today;
             TodayRevenue = orders
-                .Where(o => o.Status == OrderStatus.Finalizado && o.OrderDate.Date == today)
+                .Where(o => o.Status == OrderStatus.Completed && o.OrderDate.Date == today)
                 .Sum(o => o.TotalAmount);
 
             // Top products (last 7 days, top 5)
@@ -110,7 +110,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private ComboListViewModel? _comboListViewModel;
     private PendingPaymentListViewModel? _pendingPaymentListViewModel;
     private PaymentListViewModel? _paymentListViewModel;
-    private DevedoresViewModel? _devedoresViewModel;
+    private DebtorsViewModel? _debtorsViewModel;
     private OrderPreparationListViewModel? _orderPreparationListViewModel;
     private InventoryListViewModel? _inventoryListViewModel;
     private InventoryMovementsViewModel? _inventoryMovementsViewModel;
@@ -141,7 +141,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         NavigatePaymentListCommand = new RelayCommand(async _ => await NavigatePaymentListAsync());
 
-        NavigateDevedoresCommand = new RelayCommand(async _ => await NavigateDevedoresAsync());
+        NavigateDebtorsCommand = new RelayCommand(async _ => await NavigateDebtorsAsync());
 
         NavigateOrderPreparationCommand = new RelayCommand(async _ => await NavigateOrderPreparationAsync());
 
@@ -194,7 +194,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public ICommand NavigatePaymentListCommand { get; }
 
-    public ICommand NavigateDevedoresCommand { get; }
+    public ICommand NavigateDebtorsCommand { get; }
 
     public ICommand NavigateOrderPreparationCommand { get; }
 
@@ -250,7 +250,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         _paymentListViewModel = _services.GetRequiredService<PaymentListViewModel>();
 
-        _devedoresViewModel = _services.GetRequiredService<DevedoresViewModel>();
+        _debtorsViewModel = _services.GetRequiredService<DebtorsViewModel>();
 
         _orderPreparationListViewModel = _services.GetRequiredService<OrderPreparationListViewModel>();
         _orderPreparationListViewModel.RequestViewOrder += OnRequestViewOrder;
@@ -381,17 +381,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
         await _paymentListViewModel.LoadAsync();
     }
 
-    private async Task NavigateDevedoresAsync()
+    private async Task NavigateDebtorsAsync()
     {
-        if (_devedoresViewModel is null)
+        if (_debtorsViewModel is null)
         {
             return;
         }
 
-        CurrentPageTitle = "Inadimplência (Fiado)";
-        CurrentViewModel = _devedoresViewModel;
+        CurrentPageTitle = "Devedores (Fiado)";
+        CurrentViewModel = _debtorsViewModel;
 
-        await _devedoresViewModel.LoadAsync();
+        await _debtorsViewModel.LoadAsync();
     }
 
     private async Task NavigateOrderPreparationAsync()

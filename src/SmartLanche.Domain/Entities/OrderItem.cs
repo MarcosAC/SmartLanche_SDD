@@ -32,12 +32,12 @@ public class OrderItem
     {
         if (Quantity <= 0)
         {
-            throw new ArgumentException("Quantidade deve ser maior que zero");
+            throw new ArgumentException("Quantity must be greater than zero");
         }
 
         if (UnitPrice < 0)
         {
-            throw new ArgumentException("Preço unitário não pode ser negativo");
+            throw new ArgumentException("Unit price cannot be negative");
         }
     }
 }

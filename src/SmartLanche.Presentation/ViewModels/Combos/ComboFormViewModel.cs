@@ -16,6 +16,7 @@ public class ComboFormViewModel : FormViewModelBase<ComboDto, CreateComboRequest
     private string _name = string.Empty;
     private string? _description;
     private decimal _price;
+    private bool _isActive = true;
     private bool _isLoadingProducts;
 
     public ComboFormViewModel(
@@ -54,6 +55,12 @@ public class ComboFormViewModel : FormViewModelBase<ComboDto, CreateComboRequest
         set => SetProperty(ref _price, value);
     }
 
+    public bool IsActive
+    {
+        get => _isActive;
+        set => SetProperty(ref _isActive, value);
+    }
+
     public bool IsLoadingProducts
     {
         get => _isLoadingProducts;
@@ -77,6 +84,7 @@ public class ComboFormViewModel : FormViewModelBase<ComboDto, CreateComboRequest
         Name = combo?.Name ?? string.Empty;
         Description = combo?.Description;
         Price = combo?.Price ?? 0m;
+        IsActive = combo?.IsActive ?? true;
 
         WasSaved = false;
 
@@ -245,7 +253,7 @@ public class ComboFormViewModel : FormViewModelBase<ComboDto, CreateComboRequest
             Name = NormalizeStringRequired(Name),
             Description = NormalizeString(Description),
             Price = Price,
-            IsActive = true,
+            IsActive = IsActive,
             Items = items
         };
     }

@@ -1,8 +1,8 @@
-using SmartLanche.Domain.Entities;
+using SmartLanche.Application.Interfaces;
 
 namespace SmartLanche.Application.DTOs;
 
-public class UpdateComboRequest : IEntityId
+public class UpdateComboRequest : IEntityDto
 {
     public int Id { get; set; }
 
